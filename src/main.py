@@ -3,6 +3,8 @@ import subprocess
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from tools.tool_registry import TOOLS, TOOL_HANDLERS
+
 try:
     import readline
     readline.parse_and_bind('set bind-tty-special-chars off')
@@ -16,54 +18,26 @@ except ImportError:
 load_dotenv()
 API_KEY = os.getenv("API_KEY")
 MODEL = os.getenv("MODEL")
+BASE_URL = os.getenv("BASE_URL")
 SYSTEM_MESSAGE = f"""
 You are a coding agent operating in: {os.getcwd()}.
 
 Rules:
 - For greetings and simple questions, respond directly without using bash.
-- Use bash only when the user's request requires inspecting or modifying files,
+- Use tools only when the user's request requires inspecting or modifying files,
   running commands, or performing other local actions.
 - For coding tasks, inspect only the files necessary to complete the task.
-- Do not explore the entire repository unless explicitly asked.
+- Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
+- Do not explore the entire file system unless explicitly asked or necessary.
 - After receiving sufficient command output, stop using tools and answer the user.
 - Never repeat a command unless necessary to make progress.
 - Keep responses concise.
 """
 
 client = OpenAI(
-    base_url= "https://openrouter.ai/api/v1",
+    base_url= BASE_URL,
     api_key= API_KEY
 )
-
-TOOLS = [{
-    "type": "function",
-    "function": {
-        "name": "bash",
-        "description": "Run a shell command",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "command": {"type": "string"}
-            },
-            "required": ["command"],
-            "additionalProperties": False
-        }
-    }
-}]
-
-def run_bash(command: str) -> str:
-    dangerous = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]
-    if any(d in command for d in dangerous):
-        return "Error: Dangerous command detected"
-    try:
-        r = subprocess.run(command, shell=True, cwd=os.getcwd(),
-                            capture_output=True, text=True, timeout=120)
-        out = (r.stdout+r.stderr).strip()
-        return out[:50000] if out else "(no output)"
-    except subprocess.TimeoutExpired:
-        return "Error: Execution took too long to respond"
-    except (FileNotFoundError, OSError) as e:
-        return f"Error: {e}"
 
 def agent_loop(messages: list):
     while True:
@@ -80,14 +54,12 @@ def agent_loop(messages: list):
             return
 
         for tool_call in response.tool_calls:
-            if tool_call.function.name == "bash":
+            handler = TOOL_HANDLERS.get(tool_call.function.name)
+            if callable(handler):
                 import json
 
                 args = json.loads(tool_call.function.arguments)
-                command = args["command"]
-
-                print(f"\033[33m$ {command}\033[0m")
-                output = run_bash(command)
+                output = handler(**args)
                 print(output[:200])
 
                 messages.append({
