@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
+from permissions.gates import check_permission
 
 try:
     import readline
@@ -54,11 +55,20 @@ def agent_loop(messages: list):
             return
 
         for tool_call in response.tool_calls:
-            handler = TOOL_HANDLERS.get(tool_call.function.name)
+            tool_name = tool_call.function.name
+            handler = TOOL_HANDLERS.get(tool_name)
             if callable(handler):
                 import json
 
                 args = json.loads(tool_call.function.arguments)
+                if not check_permission(tool_name, args):
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": "Permission Denied"
+                    })
+                    continue
+                
                 output = handler(**args)
                 print(output[:200])
 
