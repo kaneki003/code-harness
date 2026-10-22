@@ -39,11 +39,15 @@ def ask_user(tool_name: str, args: dict, reason: str) -> bool:
     choice = input("   Allow? [y/N] ").strip().lower()
     return choice in ("y", "yes")
 
-def check_permission(tool_name: str, args: dict) -> bool:
+def check_permission(tool) -> Optional[str]:
+    tool_name = tool.name
+    import json
+    
+    args = json.loads(tool.arguments)
     if(tool_name == "bash"):
         if check_deny_list(args.get("command","")):
-            return False
+            return "Deny list content found in the command"
     reason = check_rules(tool_name, args)
-    if reason:
-        return ask_user(tool_name, args, reason)
-    return True
+    if reason and not ask_user(tool_name, args, reason):
+        return "Permission denied by the user"
+    return None

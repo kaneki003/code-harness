@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
-from permissions.gates import check_permission
+from hooks.hooks_registry import register_default_hooks, trigger_hook
 
 try:
     import readline
@@ -52,6 +52,7 @@ def agent_loop(messages: list):
         messages.append(response.model_dump(exclude_none=True))
 
         if not response.tool_calls:
+            trigger_hook("Stop", messages)
             return
 
         for tool_call in response.tool_calls:
@@ -59,18 +60,22 @@ def agent_loop(messages: list):
             handler = TOOL_HANDLERS.get(tool_name)
             if callable(handler):
                 import json
-
                 args = json.loads(tool_call.function.arguments)
-                if not check_permission(tool_name, args):
+
+                # PreToolUse Hook
+                response = trigger_hook("PreToolUse", tool_call.function)
+                if response:
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "content": "Permission Denied"
                     })
-                    continue
-                
+                    continue                    
+
                 output = handler(**args)
-                print(output[:200])
+
+                # PostToolUse Hook
+                trigger_hook("PostToolUse", tool_call.function, output)
 
                 messages.append({
                     "role": "tool",
@@ -79,7 +84,8 @@ def agent_loop(messages: list):
                 })
 
 if __name__ == "__main__":
-    print("s01: Agent Loop")
+    register_default_hooks()
+    print("Code Harness")
     history = [{
         "role": "system",
         "content": SYSTEM_MESSAGE
@@ -91,6 +97,7 @@ if __name__ == "__main__":
             break
         if query.strip().lower() in ("q", "exit", ""):
             break
+        trigger_hook("UserPromptSubmit", query)
         history.append({"role": "user", "content": query})
         agent_loop(history)
         # Print the model's final text response
