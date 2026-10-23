@@ -3,13 +3,15 @@ from .edit import run_edit
 from .glob import run_glob
 from .read import run_read
 from .write import run_write
+from .todo import run_todo_write
 
 TOOL_HANDLERS = {
     "bash": run_bash,
     "edit": run_edit,
     "read": run_read,
     "write": run_write,
-    "glob": run_glob
+    "glob": run_glob,
+    "todo_write": run_todo_write
 }
 
 TOOLS = [
@@ -88,6 +90,35 @@ TOOLS = [
                     "pattern": {"type": "string"},
                 },
                 "required": ["pattern"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "todo_write",
+            "description": "Create and manage a task list for your current coding session.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "todos": {
+                        "type": "array",
+                        "items": {
+                            "type": "object", 
+                            "properties": {
+                                "content": {"type": "string"}, 
+                                "status": {
+                                    "type": "string", 
+                                    "enum": ["pending", "in_progress", "completed"]
+                                },
+                            },
+                            "required": ["content", "status"],
+                            "additionalProperties": False
+                        },
+                    }
+                },
+                "required": ["todos"],
                 "additionalProperties": False
             }
         }

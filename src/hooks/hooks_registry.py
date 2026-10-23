@@ -3,12 +3,14 @@ from .pre_tool import log_hook
 from .post_tool import large_output_hook
 from .stop import summary_hook
 from permissions.gates import check_permission
+from .todo_nag import run_todo_nag
 
 HOOKS = {
     "UserPromptSubmit": [],
     "PreToolUse": [],
     "PostToolUse": [],
     "Stop": [],
+    "TodoNag": []
 }
 
 
@@ -35,6 +37,7 @@ def register_default_hooks():
         "PreToolUse": (log_hook, check_permission),
         "PostToolUse": (large_output_hook,),
         "Stop": (summary_hook,),
+        "TodoNag": (run_todo_nag,)
     }
     for event, callbacks in defaults.items():
         for callback in callbacks:

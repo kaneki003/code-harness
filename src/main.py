@@ -27,6 +27,8 @@ Rules:
 - For greetings and simple questions, respond directly without using bash.
 - Use tools only when the user's request requires inspecting or modifying files,
   running commands, or performing other local actions.
+- Before starting any multi-step task, use todo_write to plan your steps. 
+- Update status as you go.
 - For coding tasks, inspect only the files necessary to complete the task.
 - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
 - Do not explore the entire file system unless explicitly asked or necessary.
@@ -40,6 +42,8 @@ client = OpenAI(
     api_key= API_KEY
 )
 
+rounds_since_todo = 0
+
 def agent_loop(messages: list):
     while True:
         response = client.chat.completions.create(
@@ -50,10 +54,14 @@ def agent_loop(messages: list):
         )
         response = response.choices[0].message
         messages.append(response.model_dump(exclude_none=True))
-
         if not response.tool_calls:
             trigger_hook("Stop", messages)
             return
+
+        # TodoNag hook
+        TodoNag = trigger_hook("TodoNag", response.tool_calls)
+        if TodoNag:
+            messages.append({"role": "user", "content": TodoNag})
 
         for tool_call in response.tool_calls:
             tool_name = tool_call.function.name
