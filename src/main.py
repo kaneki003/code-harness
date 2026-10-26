@@ -1,10 +1,9 @@
 import os
-import subprocess
-from dotenv import load_dotenv
-from openai import OpenAI
+from config import MODEL, TEST_DIR, client
 
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
+from skills.skills_registry import build_system
 
 try:
     import readline
@@ -16,12 +15,10 @@ except ImportError:
     print("Error in setting up typing interface")
     pass
 
-load_dotenv()
-API_KEY = os.getenv("API_KEY")
-MODEL = os.getenv("MODEL")
-BASE_URL = os.getenv("BASE_URL")
+SKILL_CATALOG = build_system()
+
 SYSTEM_MESSAGE = f"""
-You are a coding agent operating in: {os.getcwd()}.
+You are a coding agent operating in: {TEST_DIR}.
 
 Rules:
 - For greetings and simple questions, respond directly without using bash.
@@ -35,12 +32,8 @@ Rules:
 - After receiving sufficient command output, stop using tools and answer the user.
 - Never repeat a command unless necessary to make progress.
 - Keep responses concise.
+- {SKILL_CATALOG}
 """
-
-client = OpenAI(
-    base_url= BASE_URL,
-    api_key= API_KEY
-)
 
 rounds_since_todo = 0
 
@@ -49,7 +42,6 @@ def agent_loop(messages: list):
         response = client.chat.completions.create(
             model=MODEL,
             messages=messages,
-            extra_body={"reasoning": {"enabled": True}},
             tools=TOOLS
         )
         response = response.choices[0].message

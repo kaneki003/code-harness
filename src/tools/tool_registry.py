@@ -4,6 +4,8 @@ from .glob import run_glob
 from .read import run_read
 from .write import run_write
 from .todo import run_todo_write
+from .task import spawn_subagent
+from .load_skill import load_skill
 
 TOOL_HANDLERS = {
     "bash": run_bash,
@@ -11,7 +13,9 @@ TOOL_HANDLERS = {
     "read": run_read,
     "write": run_write,
     "glob": run_glob,
-    "todo_write": run_todo_write
+    "todo_write": run_todo_write,
+    "task": spawn_subagent,
+    "skill": load_skill
 }
 
 TOOLS = [
@@ -83,7 +87,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "glob",
-            "description": "Write content in a file.",
+            "description": "Search for files matching the pattern.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -119,6 +123,36 @@ TOOLS = [
                     }
                 },
                 "required": ["todos"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "task",
+            "description": "Spawn a subagent with a pre-defined task",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                },
+                "required": ["description"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "skill",
+            "description": "Give the content corresponding the skill",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {"type": "string"}
+                },
+                "required": ["skill_name"],
                 "additionalProperties": False
             }
         }
