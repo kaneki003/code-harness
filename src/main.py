@@ -4,6 +4,8 @@ from config import MODEL, TEST_DIR, client
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
 from skills.skills_registry import build_system
+from context_management.pre_processing import pre_processing
+from context_management.summary_history import compact_history
 
 try:
     import readline
@@ -35,10 +37,20 @@ Rules:
 - {SKILL_CATALOG}
 """
 
+CONTEXT_LIMIT = 50_000
 rounds_since_todo = 0
 
 def agent_loop(messages: list):
     while True:
+        
+        pre_processing(messages)
+        if len(str(messages)) > CONTEXT_LIMIT:
+            compacted_history = compact_history(messages)
+            messages[:] = [
+                {"role": "system", "content": SYSTEM_MESSAGE},
+                compacted_history,
+            ]
+
         response = client.chat.completions.create(
             model=MODEL,
             messages=messages,
