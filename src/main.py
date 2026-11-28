@@ -1,4 +1,5 @@
 import os
+import json
 from config import MODEL, TEST_DIR, client
 
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
@@ -21,7 +22,7 @@ except ImportError:
 SYSTEM_MESSAGE = ""
 
 def build_system(messages):
-    SKILL_CATALOG = build_skill_catalog()
+    SKILL_CATALOG = build_skill_catalog() # Make the skill catalog dynamic based on history 
     MEMORY_CATALOG = build_memory_catalog(messages)
 
     return (f"""
@@ -79,31 +80,28 @@ def agent_loop(messages: list):
 
         for tool_call in response.tool_calls:
             tool_name = tool_call.function.name
-            handler = TOOL_HANDLERS.get(tool_name)
-            if callable(handler):
-                import json
-                args = json.loads(tool_call.function.arguments)
 
-                # PreToolUse Hook
-                response = trigger_hook("PreToolUse", tool_call.function)
-                if response:
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "content": "Permission Denied"
-                    })
-                    continue                    
+            try:
+                handler = TOOL_HANDLERS.get(tool_name)
+                if not callable(handler):
+                    output = f"Tool '{tool_name}' is not available."
+                else:
+                    args = json.loads(tool_call.function.arguments)
+                    permission_denied = trigger_hook("PreToolUse", tool_call.function)
 
-                output = handler(**args)
+                    if permission_denied:
+                        output = "Permission Denied"
+                    else:
+                        output = handler(**args)
+                        trigger_hook("PostToolUse", tool_call.function, output)
+            except Exception as error:
+                output = f"Tool '{tool_name}' failed: {type(error).__name__}: {error}"
 
-                # PostToolUse Hook
-                trigger_hook("PostToolUse", tool_call.function, output)
-
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": output
-                })
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": output
+            })
 
 if __name__ == "__main__":
     register_default_hooks()
