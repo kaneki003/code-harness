@@ -1,8 +1,8 @@
 from config import client, MODEL, TEST_DIR
 from hooks.hooks_registry import trigger_hook
-from skills.skills_registry import build_system
+from skills.skills_registry import build_skill_catalog
 
-SUB_SKILL_CATALOG = build_system()
+SUB_SKILL_CATALOG = build_skill_catalog()
 
 SYSTEM_MESSAGE = f"""
 You are a coding subagent operating in: {TEST_DIR}.

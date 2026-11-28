@@ -3,9 +3,10 @@ from config import MODEL, TEST_DIR, client
 
 from tools.tool_registry import TOOLS, TOOL_HANDLERS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
-from skills.skills_registry import build_system
+from skills.skills_registry import build_skill_catalog
 from context_management.pre_processing import pre_processing
 from context_management.summary_history import compact_history
+from memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 
 try:
     import readline
@@ -17,30 +18,37 @@ except ImportError:
     print("Error in setting up typing interface")
     pass
 
-SKILL_CATALOG = build_system()
+SYSTEM_MESSAGE = ""
 
-SYSTEM_MESSAGE = f"""
-You are a coding agent operating in: {TEST_DIR}.
+def build_system(messages):
+    SKILL_CATALOG = build_skill_catalog()
+    MEMORY_CATALOG = build_memory_catalog(messages)
 
-Rules:
-- For greetings and simple questions, respond directly without using bash.
-- Use tools only when the user's request requires inspecting or modifying files,
-  running commands, or performing other local actions.
-- Before starting any multi-step task, use todo_write to plan your steps. 
-- Update status as you go.
-- For coding tasks, inspect only the files necessary to complete the task.
-- Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
-- Do not explore the entire file system unless explicitly asked or necessary.
-- After receiving sufficient command output, stop using tools and answer the user.
-- Never repeat a command unless necessary to make progress.
-- Keep responses concise.
-- {SKILL_CATALOG}
-"""
+    return (f"""
+    You are a coding agent operating in: {TEST_DIR}.
+
+    Rules:
+    - For greetings and simple questions, respond directly without using bash.
+    - Use tools only when the user's request requires inspecting or modifying files,
+    running commands, or performing other local actions.
+    - Before starting any multi-step task, use todo_write to plan your steps. 
+    - Update status as you go.
+    - For coding tasks, inspect only the files necessary to complete the task.
+    - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
+    - Do not explore the entire file system unless explicitly asked or necessary.
+    - After receiving sufficient command output, stop using tools and answer the user.
+    - Never repeat a command unless necessary to make progress.
+    - Keep responses concise.
+    - {SKILL_CATALOG}
+    - {MEMORY_CATALOG}
+    """)
 
 CONTEXT_LIMIT = 50_000
 rounds_since_todo = 0
 
 def agent_loop(messages: list):
+    SYSTEM_MESSAGE = build_system(messages)
+    messages.insert(0,{"role": "system", "content": SYSTEM_MESSAGE})
     while True:
         
         pre_processing(messages)
@@ -60,6 +68,8 @@ def agent_loop(messages: list):
         messages.append(response.model_dump(exclude_none=True))
         if not response.tool_calls:
             trigger_hook("Stop", messages)
+            extract_new_memories(messages)
+            consolidate_memories(messages)
             return
 
         # TodoNag hook
@@ -98,10 +108,7 @@ def agent_loop(messages: list):
 if __name__ == "__main__":
     register_default_hooks()
     print("Code Harness")
-    history = [{
-        "role": "system",
-        "content": SYSTEM_MESSAGE
-    }]
+    history = []
     while True:
         try:
             query = input("\033[36ms01 >> \033[0m")

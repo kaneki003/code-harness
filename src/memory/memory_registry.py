@@ -86,3 +86,9 @@ def add_memories(new_memories: list[dict]):
 
         path.write_text(create_markdown(memory), encoding="utf-8")
         MEMORY_REGISTRY.append(memory)
+
+def remove_memories():
+    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+    for memory_file in MEMORY_DIR.glob("*.md"):
+        memory_file.unlink()
+    MEMORY_REGISTRY.clear()

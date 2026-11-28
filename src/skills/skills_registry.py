@@ -38,11 +38,10 @@ def _scan_skills():
 def _list_skills() -> str:
         return "\n".join(f"- **{s['name']}**: {s['description']}" for s in SKILL_REGISTRY.values())
 
-def build_system() -> str:
+def build_skill_catalog() -> str:
     _scan_skills()
     catalog = _list_skills()
     return (
         f"Skills available:\n{catalog}\n"
-        "Use load_skill tool to get full details when needed."
+        "Use load_skill tool to get full details when needed.\n"
     )
-
