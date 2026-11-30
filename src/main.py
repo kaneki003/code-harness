@@ -2,12 +2,14 @@ import os
 import json
 from config import MODEL, TEST_DIR, client
 
-from tools.tool_registry import TOOLS, TOOL_HANDLERS
+from tools.tool_registry import TOOLS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
 from skills.skills_registry import build_skill_catalog
 from context_management.pre_processing import pre_processing
 from context_management.summary_history import compact_history
 from memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
+from concurrency.start_task import start_task
+from concurrency.background_task import collect_background_results
 
 try:
     import readline
@@ -49,7 +51,7 @@ rounds_since_todo = 0
 
 def agent_loop(messages: list):
     SYSTEM_MESSAGE = build_system(messages)
-    messages.insert(0,{"role": "system", "content": SYSTEM_MESSAGE})
+    messages[0] = {"role": "system", "content": SYSTEM_MESSAGE}
     while True:
         
         pre_processing(messages)
@@ -79,29 +81,20 @@ def agent_loop(messages: list):
             messages.append({"role": "user", "content": TodoNag})
 
         for tool_call in response.tool_calls:
-            tool_name = tool_call.function.name
-
-            try:
-                handler = TOOL_HANDLERS.get(tool_name)
-                if not callable(handler):
-                    output = f"Tool '{tool_name}' is not available."
-                else:
-                    args = json.loads(tool_call.function.arguments)
-                    permission_denied = trigger_hook("PreToolUse", tool_call.function)
-
-                    if permission_denied:
-                        output = "Permission Denied"
-                    else:
-                        output = handler(**args)
-                        trigger_hook("PostToolUse", tool_call.function, output)
-            except Exception as error:
-                output = f"Tool '{tool_name}' failed: {type(error).__name__}: {error}"
-
+            output = start_task(tool_call)
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
                 "content": output
             })
+
+        # Background task results retrieval
+        bg_notifications = collect_background_results()
+        if bg_notifications:
+            messages.extend(
+                {"role": "user", "content": notification}
+                for notification in bg_notifications
+            )
 
 if __name__ == "__main__":
     register_default_hooks()

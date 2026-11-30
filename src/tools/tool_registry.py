@@ -31,7 +31,11 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string"}
+                    "command": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["command"],
                 "additionalProperties": False
@@ -47,7 +51,11 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "limit": {"type": "integer"}
+                    "limit": {"type": "integer"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["path"],
                 "additionalProperties": False
@@ -63,7 +71,11 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "content": {"type": "string"}
+                    "content": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["path", "content"],
                 "additionalProperties": False
@@ -80,7 +92,11 @@ TOOLS = [
                 "properties": {
                     "path": {"type": "string"},
                     "old_text": {"type": "string"},
-                    "new_text": {"type": "string"}
+                    "new_text": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["path", "old_text", "new_text"],
                 "additionalProperties": False
@@ -96,6 +112,10 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "pattern": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["pattern"],
                 "additionalProperties": False
@@ -121,7 +141,11 @@ TOOLS = [
                         "items": {
                             "type": "string"
                         }
-                    }
+                    },
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["subject"],
                 "additionalProperties": False
@@ -139,6 +163,10 @@ TOOLS = [
                     "task_id": {
                         "type": "string",
                     },
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["task_id"],
                 "additionalProperties": False
@@ -152,7 +180,12 @@ TOOLS = [
             "description": "List all tasks with status, owner, and dependencies.",
             "parameters": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
+                },
                 "required": [],
                 "additionalProperties": False
             }
@@ -171,7 +204,11 @@ TOOLS = [
                     },
                     "owner": {
                         "type": "string",
-                    }
+                    },
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["task_id"],
                 "additionalProperties": False
@@ -189,6 +226,10 @@ TOOLS = [
                     "task_id": {
                         "type": "string",
                     },
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["task_id"],
                 "additionalProperties": False
@@ -204,6 +245,10 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "description": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["description"],
                 "additionalProperties": False
@@ -218,7 +263,11 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "skill_name": {"type": "string"}
+                    "skill_name": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
                 },
                 "required": ["skill_name"],
                 "additionalProperties": False
