@@ -1,11 +1,11 @@
-from tools.tool_registry import TOOLS, TOOL_HANDLERS
 from hooks.hooks_registry import trigger_hook
 
-def execute_task(block, tool_call_id) -> str:
-    import json
+def execute_task(block, tool_call_id, tool_input: dict) -> str:
+    from tools.tool_registry import TOOL_HANDLERS
+
     tool_name = block.name
-    tool_input = json.loads(block.arguments)
     try:
+        tool_input = dict(tool_input)
         tool_input.pop("run_in_background", None)
         handler = TOOL_HANDLERS.get(tool_name)
         if not callable(handler):

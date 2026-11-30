@@ -6,6 +6,7 @@ from .write import run_write
 from .todo import get_task, list_tasks, create_task, claim_task, complete_task
 from .task import spawn_subagent
 from .load_skill import load_skill
+from concurrency.background_task import check_background_tasks, wait_background_tasks
 
 TOOL_HANDLERS = {
     "bash": run_bash,
@@ -19,7 +20,9 @@ TOOL_HANDLERS = {
     "claim_task": claim_task,
     "complete_task": complete_task,
     "sub_agent": spawn_subagent,
-    "skill": load_skill
+    "skill": load_skill,
+    "check": check_background_tasks,
+    "wait": wait_background_tasks,
 }
 
 TOOLS = [
@@ -27,7 +30,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "bash",
-            "description": "Run a shell command",
+            "description": (
+                "Run a shell command. Set run_in_background=true only when "
+                "execution should continue separately; use check or wait to manage it."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -270,6 +276,36 @@ TOOLS = [
                     },
                 },
                 "required": ["skill_name"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check",
+            "description": "Check the status of background tasks without waiting. Optionally provide a task ID.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string"},
+                },
+                "required": [],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "wait",
+            "description": "Wait for one background task, or all background tasks, and return their results.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string"},
+                },
+                "required": [],
                 "additionalProperties": False
             }
         }

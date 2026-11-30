@@ -9,7 +9,11 @@ from context_management.pre_processing import pre_processing
 from context_management.summary_history import compact_history
 from memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 from concurrency.start_task import start_task
-from concurrency.background_task import collect_background_results
+from concurrency.background_task import (
+    collect_background_results,
+    has_background_tasks,
+    wait_for_background_tasks,
+)
 
 try:
     import readline
@@ -40,6 +44,9 @@ def build_system(messages):
     - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
     - Do not explore the entire file system unless explicitly asked or necessary.
     - After receiving sufficient command output, stop using tools and answer the user.
+    - Use run_in_background=true only when explicitly choosing background execution.
+    - Use check to inspect background jobs and wait to receive their results.
+    - Do not finish while background jobs are still running.
     - Never repeat a command unless necessary to make progress.
     - Keep responses concise.
     - {SKILL_CATALOG}
@@ -51,7 +58,7 @@ rounds_since_todo = 0
 
 def agent_loop(messages: list):
     SYSTEM_MESSAGE = build_system(messages)
-    messages[0] = {"role": "system", "content": SYSTEM_MESSAGE}
+    messages.append({"role": "system", "content": SYSTEM_MESSAGE})
     while True:
         
         pre_processing(messages)
@@ -59,7 +66,7 @@ def agent_loop(messages: list):
             compacted_history = compact_history(messages)
             messages[:] = [
                 {"role": "system", "content": SYSTEM_MESSAGE},
-                compacted_history,
+                *compacted_history,
             ]
 
         response = client.chat.completions.create(
@@ -70,15 +77,15 @@ def agent_loop(messages: list):
         response = response.choices[0].message
         messages.append(response.model_dump(exclude_none=True))
         if not response.tool_calls:
+            if has_background_tasks():
+                notifications = wait_for_background_tasks()
+                if notifications:
+                    messages.append({"role": "user", "content": notifications})
+                    continue
             trigger_hook("Stop", messages)
             extract_new_memories(messages)
             consolidate_memories(messages)
             return
-
-        # TodoNag hook
-        TodoNag = trigger_hook("TodoNag", response.tool_calls)
-        if TodoNag:
-            messages.append({"role": "user", "content": TodoNag})
 
         for tool_call in response.tool_calls:
             output = start_task(tool_call)
@@ -95,6 +102,11 @@ def agent_loop(messages: list):
                 {"role": "user", "content": notification}
                 for notification in bg_notifications
             )
+
+        # TodoNag hook
+        TodoNag = trigger_hook("TodoNag", response.tool_calls)
+        if TodoNag:
+            messages.append({"role": "user", "content": TodoNag})
 
 if __name__ == "__main__":
     register_default_hooks()

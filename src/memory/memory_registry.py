@@ -1,5 +1,7 @@
 import os
 import re
+import shutil
+import tempfile
 from dotenv import load_dotenv
 from pathlib import Path
 import yaml
@@ -38,11 +40,20 @@ def list_registry() -> str:
 
 def list_registry_content(content_limit: int) -> str:
     memories = []
+    remaining = content_limit
     for memory in MEMORY_REGISTRY:
-        content = memory["content"][:content_limit]
-        content_limit -= len(content)
-        memories.append(f"- name: {memory['name']}, content: {content}")
-        if content_limit <= 0:
+        prefix = (
+            f"- name: {memory['name']}, description: {memory['description']}, "
+            f"type: {memory['type']}, content: "
+        )
+        content = str(memory.get("content", ""))
+        available = remaining - len(prefix)
+        if available <= 0:
+            break
+        entry = prefix + content[:available]
+        memories.append(entry)
+        remaining -= len(entry)
+        if remaining <= 0:
             break
     return "\n".join(memories) if memories else ""
 
@@ -87,8 +98,69 @@ def add_memories(new_memories: list[dict]):
         path.write_text(create_markdown(memory), encoding="utf-8")
         MEMORY_REGISTRY.append(memory)
 
+
+def replace_memories(new_memories: list[dict]):
+    if not new_memories:
+        raise ValueError("Refusing to replace the memory registry with an empty list")
+
+    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+    stage_dir = Path(tempfile.mkdtemp(prefix=".memory-stage-", dir=MEMORY_DIR.parent))
+    existing_files = list(MEMORY_DIR.glob("*.md"))
+    existing_names = {path.name for path in existing_files}
+    previous_registry = list(MEMORY_REGISTRY)
+    backup_dir = None
+
+    try:
+        staged_files = []
+        used_names = set()
+        for memory in new_memories:
+            slug = _memory_slug(memory)
+            filename = f"{slug}.md"
+            counter = 2
+            while filename in used_names:
+                filename = f"{slug}-{counter}.md"
+                counter += 1
+            used_names.add(filename)
+            staged_path = stage_dir / filename
+            staged_path.write_text(create_markdown(memory), encoding="utf-8")
+            staged_files.append(staged_path)
+
+        if existing_files:
+            backup_root = MEMORY_DIR / "backups"
+            backup_root.mkdir(parents=True, exist_ok=True)
+            backup_dir = Path(
+                tempfile.mkdtemp(prefix="consolidation-", dir=backup_root)
+            )
+            for path in existing_files:
+                shutil.copy2(path, backup_dir / path.name)
+
+        for staged_path in staged_files:
+            os.replace(staged_path, MEMORY_DIR / staged_path.name)
+        for path in existing_files:
+            if path.name not in used_names:
+                path.unlink()
+        build_registry()
+    except Exception:
+        for path in MEMORY_DIR.glob("*.md"):
+            if path.name not in existing_names:
+                path.unlink()
+        if backup_dir is not None:
+            for path in existing_files:
+                backup_path = backup_dir / path.name
+                if backup_path.exists():
+                    restore_path = stage_dir / f"restore-{path.name}"
+                    shutil.copy2(backup_path, restore_path)
+                    os.replace(restore_path, path)
+        MEMORY_REGISTRY[:] = previous_registry
+        raise
+    finally:
+        shutil.rmtree(stage_dir)
+
+
 def remove_memories():
     MEMORY_DIR.mkdir(parents=True, exist_ok=True)
     for memory_file in MEMORY_DIR.glob("*.md"):
         memory_file.unlink()
     MEMORY_REGISTRY.clear()
+
+build_registry()

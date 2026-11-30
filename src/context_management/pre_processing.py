@@ -50,11 +50,33 @@ def snip_compact(messages: list):
         return messages
     head = 3
     tail = len(messages) - (MESSAGES_COUNT_THRESHOLD - 3)
-    if _is_tool_request(messages[head-1]):
-        while _is_tool_result(messages[head]) and head < tail:
-            head += 1
-    if _is_tool_result(messages[tail]) and _is_tool_request(messages[tail-1]):
+
+    protected_boundaries = set()
+    for request_index, message in enumerate(messages):
+        if not _is_tool_request(message):
+            continue
+        tool_call_ids = {
+            call.get("id")
+            for call in message["tool_calls"]
+            if isinstance(call, dict) and call.get("id")
+        }
+        for result_index in range(request_index + 1, len(messages)):
+            result = messages[result_index]
+            if (
+                _is_tool_result(result)
+                and result.get("tool_call_id") in tool_call_ids
+            ):
+                protected_boundaries.update(
+                    range(request_index + 1, result_index + 1)
+                )
+
+    while head < tail and head in protected_boundaries:
+        head += 1
+    while tail > head and tail in protected_boundaries:
         tail -= 1
+    if head >= tail:
+        return messages
+
     snipped = tail - head
     placeholder = [{"role": "user", "content": f"[snipped {snipped} messages from conversation middle]"}]
     return messages[:head] + placeholder + messages[tail:]
