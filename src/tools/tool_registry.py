@@ -3,7 +3,7 @@ from .edit import run_edit
 from .glob import run_glob
 from .read import run_read
 from .write import run_write
-from .todo import run_todo_write
+from .todo import get_task, list_tasks, create_task, claim_task, complete_task
 from .task import spawn_subagent
 from .load_skill import load_skill
 
@@ -13,8 +13,12 @@ TOOL_HANDLERS = {
     "read": run_read,
     "write": run_write,
     "glob": run_glob,
-    "todo_write": run_todo_write,
-    "task": spawn_subagent,
+    "create_task": create_task,
+    "get_task": get_task,
+    "list_tasks": list_tasks,
+    "claim_task": claim_task,
+    "complete_task": complete_task,
+    "sub_agent": spawn_subagent,
     "skill": load_skill
 }
 
@@ -101,28 +105,25 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "todo_write",
-            "description": "Create and manage a task list for your current coding session.",
+            "name": "create_task",
+            "description": "Create a new task with optional blockedBy dependencies.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "todos": {
+                    "subject": {
+                        "type": "string",
+                    },
+                    "description": {
+                        "type": "string",
+                    },
+                    "blockedBy": {
                         "type": "array",
                         "items": {
-                            "type": "object", 
-                            "properties": {
-                                "content": {"type": "string"}, 
-                                "status": {
-                                    "type": "string", 
-                                    "enum": ["pending", "in_progress", "completed"]
-                                },
-                            },
-                            "required": ["content", "status"],
-                            "additionalProperties": False
-                        },
+                            "type": "string"
+                        }
                     }
                 },
-                "required": ["todos"],
+                "required": ["subject"],
                 "additionalProperties": False
             }
         }
@@ -130,7 +131,74 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "task",
+            "name": "get_task",
+            "description": "Get full details of a specific task by ID.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {
+                        "type": "string",
+                    },
+                },
+                "required": ["task_id"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tasks",
+            "description": "List all tasks with status, owner, and dependencies.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "claim_task",
+            "description": "Claim a pending task. Sets owner, changes status to in_progress.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {
+                        "type": "string",
+                    },
+                    "owner": {
+                        "type": "string",
+                    }
+                },
+                "required": ["task_id"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "complete_task",
+            "description": "Complete an in-progress task. Reports unblocked downstream tasks.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {
+                        "type": "string",
+                    },
+                },
+                "required": ["task_id"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "sub_agent",
             "description": "Spawn a subagent with a pre-defined task",
             "parameters": {
                 "type": "object",

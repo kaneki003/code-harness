@@ -32,8 +32,8 @@ def build_system(messages):
     - For greetings and simple questions, respond directly without using bash.
     - Use tools only when the user's request requires inspecting or modifying files,
     running commands, or performing other local actions.
-    - Before starting any multi-step task, use todo_write to plan your steps. 
-    - Update status as you go.
+    - For multi-step work, use create_task to plan tasks with dependencies.
+    - Use claim_task when starting a task and complete_task when it is finished.
     - For coding tasks, inspect only the files necessary to complete the task.
     - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
     - Do not explore the entire file system unless explicitly asked or necessary.
