@@ -52,12 +52,19 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "read",
-            "description": "Read file contents.",
+            "description": (
+                "Read workspace files or full tool outputs at paths printed by the harness. "
+                "Use start_line and limit for line ranges, or "
+                "start_char and char_limit to inspect a character range within those lines."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
                     "limit": {"type": "integer"},
+                    "start_line": {"type": "integer"},
+                    "start_char": {"type": "integer"},
+                    "char_limit": {"type": "integer"},
                     "run_in_background": {
                         "type": "boolean",
                         "description": "Run this tool in the background when true.",

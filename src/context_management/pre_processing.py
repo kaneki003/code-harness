@@ -2,11 +2,25 @@ import os
 import hashlib
 from dotenv import load_dotenv
 from pathlib import Path
-from utils import safe_path
+import re
 load_dotenv()
 
 TOOL_OUTPUT_LIMIT = 10_000
-TOOL_RESULTS_DIR = Path(os.getenv("TOOL_RESULTS_DIR", "tool_results"))
+DEFAULT_TOOL_RESULTS_DIR = Path(__file__).resolve().parents[2] / "tool_results"
+TOOL_RESULTS_DIR = Path(
+    os.getenv("TOOL_RESULTS_DIR", str(DEFAULT_TOOL_RESULTS_DIR))
+).expanduser()
+
+
+def tool_result_path(path):
+    result_dir = TOOL_RESULTS_DIR.resolve()
+    result_path = Path(path).expanduser().resolve()
+    if (
+        result_path.parent != result_dir
+        or re.fullmatch(r"[0-9a-f]{64}\.txt", result_path.name) is None
+    ):
+        raise ValueError("Only harness tool-result files can be read outside the workspace")
+    return result_path
 
 
 def limit_tool_output(output, tool_call_id, max_chars=TOOL_OUTPUT_LIMIT):
@@ -15,19 +29,21 @@ def limit_tool_output(output, tool_call_id, max_chars=TOOL_OUTPUT_LIMIT):
         return output
 
     filename = hashlib.sha256(str(tool_call_id).encode("utf-8")).hexdigest()
-    path = safe_path(str(TOOL_RESULTS_DIR / f"{filename}.txt"))
+    path = (TOOL_RESULTS_DIR / f"{filename}.txt").resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(output, encoding="utf-8")
 
-    marker = f"\n...[truncated; full output saved at {path}]...\n"
-    preview_size = max(0, max_chars - len(marker))
+    marker = "\n...[output preview truncated]...\n"
+    path_marker = f"\n[Full output saved at: {path}]"
+    preview_size = max_chars - len(marker) - len(path_marker)
+    if preview_size < 0:
+        raise ValueError("Tool output preview limit is too small to include its read path")
     start_size = (preview_size + 1) // 2
     end_size = preview_size // 2
     preview = output[:start_size]
     if end_size:
         preview += marker + output[-end_size:]
-    else:
-        preview += marker[:max_chars - len(preview)]
+    preview += path_marker
     return preview
 
 

@@ -6,7 +6,7 @@ from tools.tool_registry import TOOLS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
 from skills.skills_registry import build_skill_catalog
 from context_management.pre_processing import pre_processing
-from context_management.summary_history import compact_history
+from context_management.summary_history import COMPACTION_BUDGET, compact_history
 from memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 from concurrency.start_task import start_task
 from concurrency.background_task import (
@@ -26,12 +26,41 @@ except ImportError:
     pass
 
 SYSTEM_MESSAGE = ""
+SYSTEM_PROMPT_LIMIT = 12_000
+SKILL_CATALOG_LIMIT = 3_000
+MEMORY_CATALOG_LIMIT = 4_000
+SUMMARY_RESERVE = 9_000
+
+
+def _cap_prompt_text(text, limit):
+    text = str(text)
+    if len(text) <= limit:
+        return text
+    marker = "\n[Section shortened to fit the context budget.]"
+    return text[:max(0, limit - len(marker))] + marker
+
+
+def _request_size(messages):
+    return len(json.dumps(
+        {"messages": messages, "tools": TOOLS},
+        default=str,
+        ensure_ascii=False,
+    ))
+
+
+def _history_budget(system_message):
+    system = {"role": "system", "content": system_message}
+    remaining = CONTEXT_LIMIT - _request_size([system]) - SUMMARY_RESERVE
+    return max(0, min(COMPACTION_BUDGET, remaining))
 
 def build_system(messages):
-    SKILL_CATALOG = build_skill_catalog() # Make the skill catalog dynamic based on history 
-    MEMORY_CATALOG = build_memory_catalog(messages)
+    SKILL_CATALOG = _cap_prompt_text(build_skill_catalog(), SKILL_CATALOG_LIMIT)
+    MEMORY_CATALOG = _cap_prompt_text(
+        build_memory_catalog(messages),
+        MEMORY_CATALOG_LIMIT,
+    )
 
-    return (f"""
+    prompt = (f"""
     You are a coding agent operating in: {TEST_DIR}.
 
     Rules:
@@ -42,6 +71,7 @@ def build_system(messages):
     - Use claim_task when starting a task and complete_task when it is finished.
     - For coding tasks, inspect only the files necessary to complete the task.
     - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
+    - Full tool-output paths are the only read exception; use the shown path to inspect saved results.
     - Do not explore the entire file system unless explicitly asked or necessary.
     - After receiving sufficient command output, stop using tools and answer the user.
     - Use run_in_background=true only when explicitly choosing background execution.
@@ -52,12 +82,13 @@ def build_system(messages):
     - {SKILL_CATALOG}
     - {MEMORY_CATALOG}
     """)
+    return _cap_prompt_text(prompt, SYSTEM_PROMPT_LIMIT)
 
 CONTEXT_LIMIT = 50_000
 rounds_since_todo = 0
 
 def agent_loop(messages: list):
-    SYSTEM_MESSAGE = build_system(messages)
+    SYSTEM_MESSAGE = _cap_prompt_text(build_system(messages), SYSTEM_PROMPT_LIMIT)
     system = {"role": "system", "content": SYSTEM_MESSAGE}
     if messages and messages[0]["role"] == "system":
         messages[0] = system
@@ -66,8 +97,11 @@ def agent_loop(messages: list):
     while True:
         
         pre_processing(messages)
-        if len(str(messages)) > CONTEXT_LIMIT:
-            compacted_history = compact_history(messages)
+        if _request_size(messages) > CONTEXT_LIMIT:
+            compacted_history = compact_history(
+                messages,
+                budget=_history_budget(SYSTEM_MESSAGE),
+            )
             messages[:] = [
                 {"role": "system", "content": SYSTEM_MESSAGE},
                 *compacted_history,

@@ -1,16 +1,32 @@
 import os
 import time
 import json
+import copy
 from pathlib import Path
 from config import MODEL, client
+from openai import APIError
 
 TRANSCRIPT_DIR = Path(os.getenv("TRANSCRIPT_DIR", "transcripts"))
 COMPACTION_BUDGET = 25_000
 SUMMARY_CHUNK_CHARS = 40_000
+MAX_SUMMARY_CHARS = 4_000
+
+
+def _bound_summary(summary):
+    max_chars = min(MAX_SUMMARY_CHARS, max(1, SUMMARY_CHUNK_CHARS // 5))
+    if len(summary) <= max_chars:
+        return summary
+    marker = "\n...[summary shortened]...\n"
+    available = max(0, max_chars - len(marker))
+    start_size = (available + 1) // 2
+    end_size = available // 2
+    if not end_size:
+        return summary[:max_chars]
+    return summary[:start_size] + marker + summary[-end_size:]
 
 
 def _summarize_chunk(messages):
-    conversation = json.dumps(messages, default=str)
+    conversation = json.dumps(messages, default=str, ensure_ascii=False)
     prompt = ("Summarize this coding-agent conversation so work can continue.\n"
               "Preserve: 1. current goal, 2. key findings/decisions, 3. files read/changed, "
               "4. remaining work, 5. user constraints.\nBe compact but concrete.\n\n" + conversation)
@@ -19,9 +35,10 @@ def _summarize_chunk(messages):
         messages=[{"role": "user", "content": prompt}],
         max_tokens=2000
     )
-    return (
+    summary = (
         response.choices[0].message.content or ""
     ).strip() or "(empty summary)"
+    return _bound_summary(summary)
 
 
 def _message_chunks(messages, max_chars=SUMMARY_CHUNK_CHARS):
@@ -37,7 +54,7 @@ def _message_chunks(messages, max_chars=SUMMARY_CHUNK_CHARS):
             current_size = 2
 
     for message in messages:
-        serialized = json.dumps(message, default=str)
+        serialized = json.dumps(message, default=str, ensure_ascii=False)
         if len(serialized) + 2 <= max_chars:
             if current and current_size + len(serialized) + 1 > max_chars:
                 flush()
@@ -48,7 +65,7 @@ def _message_chunks(messages, max_chars=SUMMARY_CHUNK_CHARS):
         flush()
         content = message.get("content")
         metadata = {key: value for key, value in message.items() if key != "content"}
-        overhead = len(json.dumps(metadata, default=str)) + 100
+        overhead = len(json.dumps(metadata, default=str, ensure_ascii=False)) + 100
         if isinstance(content, str) and overhead < max_chars:
             part_size = max(1, max_chars - overhead)
             parts = [
@@ -77,21 +94,31 @@ def _message_chunks(messages, max_chars=SUMMARY_CHUNK_CHARS):
 
 
 def summarize_history(messages):
-    chunks = _message_chunks(messages)
-    if not chunks:
-        return "(empty summary)"
+    try:
+        chunks = _message_chunks(messages)
+        if not chunks:
+            return "(empty summary)"
 
-    summaries = [_summarize_chunk(chunk) for chunk in chunks]
-    while len(summaries) > 1:
-        summary_messages = [
-            {"role": "user", "content": summary}
-            for summary in summaries
+        summaries = [
+            _bound_summary(_summarize_chunk(chunk))
+            for chunk in chunks
         ]
-        chunks = _message_chunks(summary_messages)
-        if len(chunks) >= len(summaries):
-            raise RuntimeError("History summaries did not shrink during consolidation")
-        summaries = [_summarize_chunk(chunk) for chunk in chunks]
-    return summaries[0]
+        while len(summaries) > 1:
+            summary_messages = [
+                {"role": "user", "content": summary}
+                for summary in summaries
+            ]
+            chunks = _message_chunks(summary_messages)
+            if len(chunks) >= len(summaries):
+                return _bound_summary("\n".join(summaries))
+            summaries = [
+                _bound_summary(_summarize_chunk(chunk))
+                for chunk in chunks
+            ]
+        return summaries[0]
+    except APIError as error:
+        print(f"[History summarization failed: {type(error).__name__}]")
+        return "[History summary unavailable; older conversation context may be incomplete.]"
 
 
 def write_transcript(messages):
@@ -182,10 +209,106 @@ def _is_internal_user_message(message):
 
 
 def _message_size(message):
-    return len(json.dumps(message, default=str))
+    return len(json.dumps(message, default=str, ensure_ascii=False))
 
 
-def compact_history(messages):
+def _truncate_text(text, max_chars):
+    if len(text) <= max_chars:
+        return text
+    if max_chars <= 0:
+        return ""
+    marker = "\n...[truncated in compacted history]...\n"
+    available = max_chars - len(marker)
+    if available <= 0:
+        return text[:max_chars]
+    start_size = (available + 1) // 2
+    end_size = available // 2
+    if not end_size:
+        return text[:max_chars]
+    return text[:start_size] + marker + text[-end_size:]
+
+
+def _truncate_json_strings(value, max_chars):
+    if isinstance(value, str):
+        if len(value) <= 256:
+            return value
+        return _truncate_text(value, max(256, max_chars))
+    if isinstance(value, list):
+        return [_truncate_json_strings(item, max_chars) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _truncate_json_strings(item, max_chars)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _max_string_length(value):
+    if isinstance(value, str):
+        return len(value) if len(value) > 256 else 0
+    if isinstance(value, (list, tuple)):
+        return max((_max_string_length(item) for item in value), default=0)
+    if isinstance(value, dict):
+        return max((_max_string_length(item) for item in value.values()), default=0)
+    return 0
+
+
+def _compact_tool_pair(message, call_id, result, budget):
+    call = copy.deepcopy(next(
+        call for call in message["tool_calls"]
+        if isinstance(call, dict) and call.get("id") == call_id
+    ))
+    request = {**message, "tool_calls": [call]}
+    compacted_result = copy.deepcopy(result)
+    function = call.get("function", {})
+    arguments_text = str(function.get("arguments") or "")
+    try:
+        arguments = json.loads(arguments_text)
+    except (json.JSONDecodeError, TypeError):
+        arguments = None
+
+    original_result = str(compacted_result.get("content", ""))
+    result_limit = min(len(original_result), max(256, budget // 2))
+    argument_limit = (
+        _max_string_length(arguments)
+        if arguments is not None
+        else len(arguments_text)
+    )
+    force_empty_arguments = False
+
+    def apply_limits():
+        if force_empty_arguments:
+            function["arguments"] = "{}"
+        elif arguments is not None:
+            function["arguments"] = json.dumps(
+                _truncate_json_strings(arguments, argument_limit),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        else:
+            function["arguments"] = _truncate_text(arguments_text, argument_limit)
+        compacted_result["content"] = _truncate_text(original_result, result_limit)
+
+    apply_limits()
+    while _message_size(request) + _message_size(compacted_result) > budget:
+        excess = _message_size(request) + _message_size(compacted_result) - budget
+        current_arguments = function.get("arguments", "")
+        if argument_limit:
+            argument_limit = max(0, argument_limit - max(1, excess))
+        elif arguments is not None and not force_empty_arguments:
+            force_empty_arguments = True
+        elif len(current_arguments) and arguments is None:
+            argument_limit = max(0, len(current_arguments) - max(1, excess))
+        elif compacted_result.get("content"):
+            result_limit = max(0, result_limit - max(1, excess))
+        else:
+            break
+        apply_limits()
+
+    return call, compacted_result
+
+
+def compact_history(messages, budget=COMPACTION_BUDGET):
     print("[Context Compact]")
     write_transcript(messages)
 
@@ -214,26 +337,64 @@ def compact_history(messages):
     }
 
     selected_messages = set(protected_conversation_indices)
-    selected_pairs = {}
     used = sum(
         _message_size(conversation[index])
         for index in protected_conversation_indices
     )
     units, request_pairs, result_pairs = _conversation_units(conversation)
+    selected_pairs = {}
+    selected_pair_messages = {}
+    newest_pair = max(
+        (unit for unit in units if "request_index" in unit),
+        key=lambda unit: unit["result_index"],
+        default=None,
+    )
+    if newest_pair is not None:
+        request_index = newest_pair["request_index"]
+        call_id = newest_pair["call_id"]
+        result_index = newest_pair["result_index"]
+        pair_budget = max(0, budget - used)
+        call, result = _compact_tool_pair(
+            conversation[request_index],
+            call_id,
+            conversation[result_index],
+            pair_budget,
+        )
+        selected_pairs.setdefault(request_index, set()).add(call_id)
+        selected_pair_messages[(request_index, call_id)] = (call, result)
+        used += _message_size({
+            **conversation[request_index],
+            "tool_calls": [call],
+        }) + _message_size(result)
+
     for unit in reversed(units):
         if not unit["retainable"]:
             break
         if "index" in unit:
             if unit["index"] in selected_messages:
                 continue
+        elif newest_pair and (
+            unit["request_index"] == newest_pair["request_index"]
+            and unit["call_id"] == newest_pair["call_id"]
+        ):
+            continue
         elif unit["call_id"] in selected_pairs.get(unit["request_index"], set()):
             continue
-        if used + unit["size"] > COMPACTION_BUDGET:
+        if used + unit["size"] > budget:
             break
         if "index" in unit:
             selected_messages.add(unit["index"])
         else:
             selected_pairs.setdefault(unit["request_index"], set()).add(unit["call_id"])
+            request_index = unit["request_index"]
+            call_id = unit["call_id"]
+            selected_pair_messages[(request_index, call_id)] = (
+                copy.deepcopy(next(
+                    call for call in conversation[request_index]["tool_calls"]
+                    if isinstance(call, dict) and call.get("id") == call_id
+                )),
+                copy.deepcopy(conversation[unit["result_index"]]),
+            )
         used += unit["size"]
 
     omitted = []
@@ -276,15 +437,18 @@ def compact_history(messages):
         if index in request_pairs:
             retained_call_ids = selected_pairs.get(index, set())
             retained_calls = [
-                call for call in message.get("tool_calls", [])
-                if isinstance(call, dict) and call.get("id") in retained_call_ids
+                selected_pair_messages[(index, call_id)][0]
+                for call_id in _tool_call_ids(message)
+                if call_id in retained_call_ids
             ]
             if retained_calls:
                 compacted.append({**message, "tool_calls": retained_calls})
         elif index in result_pairs:
             request_index, call_id = result_pairs[index]
             if call_id in selected_pairs.get(request_index, set()):
-                compacted.append(message)
+                compacted.append(
+                    selected_pair_messages[(request_index, call_id)][1]
+                )
         elif index in selected_messages:
             compacted.append(message)
     return compacted
