@@ -1,4 +1,5 @@
 from hooks.hooks_registry import trigger_hook
+from context_management.pre_processing import limit_tool_output
 
 def execute_task(block, tool_call_id, tool_input: dict) -> str:
     from tools.tool_registry import TOOL_HANDLERS
@@ -18,6 +19,6 @@ def execute_task(block, tool_call_id, tool_input: dict) -> str:
             else:
                 output = handler(**tool_input)
                 trigger_hook("PostToolUse", block, output)
-        return output
+        return limit_tool_output(output, tool_call_id)
     except Exception as error:
         return f"Tool '{tool_name}' failed: {type(error).__name__}: {error}"

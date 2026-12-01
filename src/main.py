@@ -58,7 +58,11 @@ rounds_since_todo = 0
 
 def agent_loop(messages: list):
     SYSTEM_MESSAGE = build_system(messages)
-    messages.append({"role": "system", "content": SYSTEM_MESSAGE})
+    system = {"role": "system", "content": SYSTEM_MESSAGE}
+    if messages and messages[0]["role"] == "system":
+        messages[0] = system
+    else:
+        messages.insert(0, system)
     while True:
         
         pre_processing(messages)
