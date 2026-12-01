@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
-TEST_DIR = Path(os.getenv("TEST_DIR"))
+TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
 
 def run_bash(command: str) -> str:
     dangerous = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]

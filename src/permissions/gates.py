@@ -12,7 +12,7 @@ def check_deny_list(command: str) -> Optional[str]:
             return f"Command rejected: {pattern} is in deny list."
     return None
 
-TEST_DIR = Path(os.getenv("TEST_DIR"))
+TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
 
 PERMISSION_LIST = [
     {

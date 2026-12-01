@@ -1,4 +1,3 @@
-import os
 import json
 from config import MODEL, TEST_DIR, client
 
@@ -70,7 +69,7 @@ def build_system(messages):
     - For multi-step work, use create_task to plan tasks with dependencies.
     - Use claim_task when starting a task and complete_task when it is finished.
     - For coding tasks, inspect only the files necessary to complete the task.
-    - Your exploration scope to the file system is strictly limited to {os.getenv("TEST_DIR")}.Any query/command/request beyond that will not be processed.
+    - Your exploration scope to the file system is strictly limited to {TEST_DIR}.Any query/command/request beyond that will not be processed.
     - Full tool-output paths are the only read exception; use the shown path to inspect saved results.
     - Do not explore the entire file system unless explicitly asked or necessary.
     - After receiving sufficient command output, stop using tools and answer the user.

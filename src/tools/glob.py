@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 import glob as g
 
 load_dotenv()
-TEST_DIR = Path(os.getenv("TEST_DIR"))
+TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
 
 def run_glob(pattern: str) -> str:
     try:
