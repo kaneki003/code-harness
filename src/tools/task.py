@@ -1,8 +1,15 @@
+import json
+
 from config import client, MODEL, TEST_DIR
+from concurrency.start_task import start_task
+from context_management.pre_processing import pre_processing
+from context_management.summary_history import COMPACTION_BUDGET, compact_history
 from hooks.hooks_registry import trigger_hook
 from skills.skills_registry import build_skill_catalog
 
 SUB_SKILL_CATALOG = build_skill_catalog()
+SUBAGENT_CONTEXT_LIMIT = 50_000
+SUMMARY_RESERVE = 9_000
 
 SYSTEM_MESSAGE = f"""
 You are a coding subagent operating in: {TEST_DIR}.
@@ -116,6 +123,29 @@ SUB_TOOLS = [
     }
 ]
 
+SUB_TOOL_NAMES = frozenset(
+    tool["function"]["name"] for tool in SUB_TOOLS
+)
+
+
+def _request_size(messages):
+    return len(json.dumps(
+        {"messages": messages, "tools": SUB_TOOLS},
+        default=str,
+        ensure_ascii=False,
+    ))
+
+
+def _history_budget():
+    system = {"role": "system", "content": SYSTEM_MESSAGE}
+    remaining = (
+        SUBAGENT_CONTEXT_LIMIT
+        - _request_size([system])
+        - SUMMARY_RESERVE
+    )
+    return max(0, min(COMPACTION_BUDGET, remaining))
+
+
 def extract_text(content) -> str:
     """Extract text from message content blocks."""
     if not isinstance(content, list):
@@ -124,15 +154,24 @@ def extract_text(content) -> str:
 
 def spawn_subagent(description: str):
     """Spawn a subagent with fresh messages[], return summary only."""
-    from .tool_registry import TOOL_HANDLERS
-
     print(f"\n\033[35m[Subagent spawned]\033[0m")
     messages = [
         {"role": "system", "content": SYSTEM_MESSAGE},
         {"role": "user", "content": description},
     ]
 
-    for _ in range(30): #Hard limit
+    for _ in range(30):
+        pre_processing(messages)
+        if _request_size(messages) > SUBAGENT_CONTEXT_LIMIT:
+            compacted_history = compact_history(
+                messages,
+                budget=_history_budget(),
+            )
+            messages[:] = [
+                {"role": "system", "content": SYSTEM_MESSAGE},
+                *compacted_history,
+            ]
+
         response = client.chat.completions.create(
             model=MODEL,
             messages=messages,
@@ -142,44 +181,22 @@ def spawn_subagent(description: str):
         messages.append(response.model_dump(exclude_none=True))
         if not response.tool_calls:
             trigger_hook("Stop", messages)
+            result = extract_text(response.content)
             break
 
         for tool_call in response.tool_calls:
-            tool_name = tool_call.function.name
-            handler = TOOL_HANDLERS.get(tool_name)
-            if callable(handler):
-                import json
-                args = json.loads(tool_call.function.arguments)
-    
-                # PreToolUse Hook
-                response = trigger_hook("PreToolUse", tool_call.function)
-                if response:
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "content": "Permission Denied"
-                    })
-                    continue                    
-    
-                output = handler(**args)
-    
-                # PostToolUse Hook
-                trigger_hook("PostToolUse", tool_call.function, output)
-    
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": output
-                })
+            output = start_task(
+                tool_call,
+                allowed_tools=SUB_TOOL_NAMES,
+                foreground_only=True,
+            )
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": output
+            })
+    else:
+        result = "Subagent turn limit reached before a final answer."
 
-    result = messages[-1]["content"]
-    if not result:
-        for msg in reversed(messages):
-            if msg["role"] == "assistant":
-                result = extract_text(msg["content"])
-                if result:
-                    break
-        if not result:
-            result = "Subagent stopped after 30 turns without final answer."
     print(f"\033[35m[Subagent done]\033[0m")
     return result

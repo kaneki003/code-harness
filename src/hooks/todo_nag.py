@@ -10,4 +10,5 @@ def run_todo_nag(tools) -> Optional[str]:
             return None
     rounds_since_todo += 1
     if(rounds_since_todo>=3):
+        rounds_since_todo = 0
         return "<reminder>Update your task list.</reminder>"
