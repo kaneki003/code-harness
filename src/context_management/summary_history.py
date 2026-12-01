@@ -3,8 +3,9 @@ import time
 import json
 import copy
 from pathlib import Path
-from config import MODEL, client
+from config import MODEL
 from openai import APIError
+from llm import chat_completion
 
 TRANSCRIPT_DIR = Path(os.getenv("TRANSCRIPT_DIR", "transcripts"))
 COMPACTION_BUDGET = 25_000
@@ -30,7 +31,8 @@ def _summarize_chunk(messages):
     prompt = ("Summarize this coding-agent conversation so work can continue.\n"
               "Preserve: 1. current goal, 2. key findings/decisions, 3. files read/changed, "
               "4. remaining work, 5. user constraints.\nBe compact but concrete.\n\n" + conversation)
-    response = client.chat.completions.create(
+    response = chat_completion(
+        "history_summary",
         model=MODEL,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=2000

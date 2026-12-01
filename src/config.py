@@ -11,4 +11,9 @@ MODEL = os.getenv("MODEL")
 BASE_URL = os.getenv("BASE_URL")
 TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
 
-client = OpenAI(base_url=BASE_URL, api_key=API_KEY)
+client = OpenAI(
+    base_url=BASE_URL,
+    api_key=API_KEY,
+    max_retries=5,
+    timeout=120,
+)

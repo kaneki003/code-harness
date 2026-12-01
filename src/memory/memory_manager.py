@@ -1,4 +1,5 @@
-from config import client, MODEL
+from config import MODEL
+from llm import chat_completion
 from .memory_registry import (
     MEMORY_REGISTRY,
     add_memories,
@@ -52,7 +53,8 @@ def _extract_relevant_memories(messages) -> str:
     )
 
     try:
-        response = client.chat.completions.create(
+        response = chat_completion(
+            "memory_selection",
             model=MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
@@ -137,7 +139,8 @@ def extract_new_memories(messages: list) -> list[dict]:
     )
 
     try:
-        response = client.chat.completions.create(
+        response = chat_completion(
+            "memory_extraction",
             model=MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
@@ -175,7 +178,8 @@ def consolidate_memories(messages: list):
     )
 
     try:
-        response = client.chat.completions.create(
+        response = chat_completion(
+            "memory_consolidation",
             model=MODEL,
             messages=[{"role": "user", "content": prompt}]
         )

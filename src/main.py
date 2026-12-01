@@ -1,5 +1,6 @@
 import json
-from config import MODEL, TEST_DIR, client
+import time
+from config import MODEL, TEST_DIR
 
 from tools.tool_registry import TOOLS
 from hooks.hooks_registry import register_default_hooks, trigger_hook
@@ -8,6 +9,8 @@ from context_management.pre_processing import pre_processing
 from context_management.summary_history import COMPACTION_BUDGET, compact_history
 from memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 from concurrency.start_task import start_task
+from llm import chat_completion
+from trace import begin_run, end_run, log_event
 from concurrency.background_task import (
     collect_background_results,
     has_background_tasks,
@@ -87,63 +90,82 @@ CONTEXT_LIMIT = 50_000
 rounds_since_todo = 0
 
 def agent_loop(messages: list):
-    SYSTEM_MESSAGE = _cap_prompt_text(build_system(messages), SYSTEM_PROMPT_LIMIT)
-    system = {"role": "system", "content": SYSTEM_MESSAGE}
-    if messages and messages[0]["role"] == "system":
-        messages[0] = system
-    else:
-        messages.insert(0, system)
-    while True:
-        
-        pre_processing(messages)
-        if _request_size(messages) > CONTEXT_LIMIT:
-            compacted_history = compact_history(
-                messages,
-                budget=_history_budget(SYSTEM_MESSAGE),
-            )
-            messages[:] = [
-                {"role": "system", "content": SYSTEM_MESSAGE},
-                *compacted_history,
-            ]
+    started_at = time.perf_counter()
+    turns = 0
+    reason = "completed"
+    begin_run()
+    try:
+        SYSTEM_MESSAGE = _cap_prompt_text(build_system(messages), SYSTEM_PROMPT_LIMIT)
+        system = {"role": "system", "content": SYSTEM_MESSAGE}
+        if messages and messages[0]["role"] == "system":
+            messages[0] = system
+        else:
+            messages.insert(0, system)
+        while True:
+            pre_processing(messages)
+            size_before = _request_size(messages)
+            if size_before > CONTEXT_LIMIT:
+                compacted_history = compact_history(
+                    messages,
+                    budget=_history_budget(SYSTEM_MESSAGE),
+                )
+                messages[:] = [
+                    {"role": "system", "content": SYSTEM_MESSAGE},
+                    *compacted_history,
+                ]
+                log_event(
+                    "compaction",
+                    size_before=size_before,
+                    size_after=_request_size(messages),
+                )
 
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            tools=TOOLS
+            turns += 1
+            response = chat_completion(
+                "main_agent",
+                model=MODEL,
+                messages=messages,
+                tools=TOOLS
+            )
+            response = response.choices[0].message
+            messages.append(response.model_dump(exclude_none=True))
+            if not response.tool_calls:
+                if has_background_tasks():
+                    notifications = wait_for_background_tasks()
+                    if notifications:
+                        messages.append({"role": "user", "content": notifications})
+                        continue
+                trigger_hook("Stop", messages)
+                extract_new_memories(messages)
+                consolidate_memories(messages)
+                return
+
+            for tool_call in response.tool_calls:
+                output = start_task(tool_call)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": output
+                })
+
+            bg_notifications = collect_background_results()
+            if bg_notifications:
+                messages.extend(
+                    {"role": "user", "content": notification}
+                    for notification in bg_notifications
+                )
+
+            TodoNag = trigger_hook("TodoNag", response.tool_calls)
+            if TodoNag:
+                messages.append({"role": "user", "content": TodoNag})
+    except Exception:
+        reason = "error"
+        raise
+    finally:
+        end_run(
+            reason=reason,
+            turns=turns,
+            duration=time.perf_counter() - started_at,
         )
-        response = response.choices[0].message
-        messages.append(response.model_dump(exclude_none=True))
-        if not response.tool_calls:
-            if has_background_tasks():
-                notifications = wait_for_background_tasks()
-                if notifications:
-                    messages.append({"role": "user", "content": notifications})
-                    continue
-            trigger_hook("Stop", messages)
-            extract_new_memories(messages)
-            consolidate_memories(messages)
-            return
-
-        for tool_call in response.tool_calls:
-            output = start_task(tool_call)
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": output
-            })
-
-        # Background task results retrieval
-        bg_notifications = collect_background_results()
-        if bg_notifications:
-            messages.extend(
-                {"role": "user", "content": notification}
-                for notification in bg_notifications
-            )
-
-        # TodoNag hook
-        TodoNag = trigger_hook("TodoNag", response.tool_calls)
-        if TodoNag:
-            messages.append({"role": "user", "content": TodoNag})
 
 if __name__ == "__main__":
     register_default_hooks()

@@ -1,11 +1,13 @@
 import json
 
-from config import client, MODEL, TEST_DIR
+from config import MODEL, TEST_DIR
 from concurrency.start_task import start_task
 from context_management.pre_processing import pre_processing
 from context_management.summary_history import COMPACTION_BUDGET, compact_history
 from hooks.hooks_registry import trigger_hook
+from llm import chat_completion
 from skills.skills_registry import build_skill_catalog
+from trace import log_event
 
 SUB_SKILL_CATALOG = build_skill_catalog()
 SUBAGENT_CONTEXT_LIMIT = 50_000
@@ -162,7 +164,8 @@ def spawn_subagent(description: str):
 
     for _ in range(30):
         pre_processing(messages)
-        if _request_size(messages) > SUBAGENT_CONTEXT_LIMIT:
+        size_before = _request_size(messages)
+        if size_before > SUBAGENT_CONTEXT_LIMIT:
             compacted_history = compact_history(
                 messages,
                 budget=_history_budget(),
@@ -171,8 +174,14 @@ def spawn_subagent(description: str):
                 {"role": "system", "content": SYSTEM_MESSAGE},
                 *compacted_history,
             ]
+            log_event(
+                "compaction",
+                size_before=size_before,
+                size_after=_request_size(messages),
+            )
 
-        response = client.chat.completions.create(
+        response = chat_completion(
+            "subagent",
             model=MODEL,
             messages=messages,
             tools=SUB_TOOLS
@@ -189,6 +198,7 @@ def spawn_subagent(description: str):
                 tool_call,
                 allowed_tools=SUB_TOOL_NAMES,
                 foreground_only=True,
+                agent="subagent",
             )
             messages.append({
                 "role": "tool",
