@@ -40,6 +40,17 @@ def project_state_dir(workspace: Path) -> Path:
     digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:8]
     return HOME / "projects" / f"{workspace.name or 'root'}-{digest}"
 
+def workspace_problem(workspace: Path) -> str | None:
+    """Return the reason this folder must not be a workspace, or None if it is fine."""
+    workspace = Path(workspace).resolve()
+    home = Path.home().resolve()
+    state = HOME.resolve()
+    if home.is_relative_to(workspace):
+        return f"{workspace} is your home folder or contains it. Choose a project folder."
+    if state.is_relative_to(workspace) or workspace.is_relative_to(state):
+        return f"{workspace} overlaps harness's settings folder {state}. Choose a project folder."
+    return None
+
 def resolve(workspace: Path, model=None, base_url=None) -> dict:
     """Merge CLI flags > environment variables > config file."""
     saved = load_config()

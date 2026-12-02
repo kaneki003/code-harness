@@ -29,6 +29,9 @@ def main(argv=None) -> None:
     workspace = Path(args.workspace).expanduser().resolve()
     if not workspace.is_dir():
         sys.exit(f"Workspace is not a folder: {workspace}")
+    problem = settings.workspace_problem(workspace)
+    if problem:
+        sys.exit(problem)
 
     if args.setup or not settings.load_config():
         _first_run_setup()
