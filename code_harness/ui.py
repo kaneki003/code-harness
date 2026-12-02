@@ -1,20 +1,29 @@
 """All terminal output/input helpers (rich + prompt_toolkit)."""
 import difflib
 import json
-import os
-from pathlib import Path
+import re
 
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.syntax import Syntax
 
 console = Console()
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+def strip_controls(text) -> str:
+    """Remove terminal control characters (ESC, BEL, ...). Keeps tab and newline."""
+    return _CONTROL_CHARS.sub("", str(text))
+
+def clean(text) -> str:
+    """Make untrusted text safe for console.print: no control characters, no rich markup."""
+    return escape(strip_controls(text))
 
 def info(text: str) -> None:
-    console.print(f"[dim]{text}[/dim]")
+    console.print(f"[dim]{clean(text)}[/dim]")
 
 def error(text: str) -> None:
-    console.print(f"[bold red]Error:[/bold red] {text}")
+    console.print(f"[bold red]Error:[/bold red] {clean(text)}")
 
 def tool_line(name: str, arguments: str) -> None:
     """One line per tool call, e.g.  ▸ bash  ls -la"""
@@ -23,22 +32,22 @@ def tool_line(name: str, arguments: str) -> None:
     except Exception:
         args = {}
     summary = args.get("command") or args.get("path") or args.get("pattern") or ""
-    console.print(f"[cyan]▸ {name}[/cyan] [dim]{str(summary)[:100]}[/dim]")
+    console.print(f"[cyan]▸ {clean(name)}[/cyan] [dim]{clean(str(summary)[:100])}[/dim]")
 
 def show_diff(path: str, old: str, new: str) -> None:
     diff = "\n".join(difflib.unified_diff(
         old.splitlines(), new.splitlines(), f"a/{path}", f"b/{path}", lineterm=""))
     if diff:
-        console.print(Syntax(diff, "diff", theme="ansi_dark"))
+        console.print(Syntax(strip_controls(diff), "diff", theme="ansi_dark"))
 
 def answer(text: str) -> None:
-    console.print(Markdown(text or "(no answer)"))
+    console.print(Markdown(strip_controls(text) or "(no answer)"))
 
 def confirm(reason: str, tool_name: str, args: dict) -> bool:
-    console.print(f"\n[yellow]⚠ {reason}[/yellow]")
-    console.print(f"  {tool_name}: {json.dumps(args, ensure_ascii=False)[:300]}")
+    console.print(f"\n[yellow]⚠ {clean(reason)}[/yellow]")
+    console.print(clean(f"  {tool_name}: {json.dumps(args, ensure_ascii=False)[:300]}"))
     try:
-        return console.input("  Allow? [y/N] ").strip().lower() in ("y", "yes")
+        return console.input(escape("  Allow? [y/N] ")).strip().lower() in ("y", "yes")
     except (EOFError, KeyboardInterrupt):
         return False
 

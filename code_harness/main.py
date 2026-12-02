@@ -187,7 +187,7 @@ def _handle_slash(command, history):
     if name == "/help":
         ui.console.print(HELP)
     elif name == "/model":
-        ui.console.print(f"model: {MODEL}\nworkspace: {TEST_DIR}")
+        ui.console.print(ui.clean(f"model: {MODEL}\nworkspace: {TEST_DIR}"))
     elif name == "/clear":
         history.clear()
         ui.info("Conversation cleared.")
@@ -199,14 +199,15 @@ def _handle_slash(command, history):
             mem.mkdir(parents=True, exist_ok=True)
             ui.info(f"Deleted {len(files)} memory file(s).")
         else:
-            ui.console.print("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)")
+            ui.console.print(ui.clean("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)"))
     else:
         ui.error(f"Unknown command {name}. Try /help")
 
 def run_interactive():
     from code_harness import ui, llm, sandbox
     register_default_hooks()
-    ui.console.print(f"[bold]Code Harness[/bold]  model={MODEL}  workspace={TEST_DIR}")
+    banner = ui.clean(f"model={MODEL}  workspace={TEST_DIR}")
+    ui.console.print(f"[bold]Code Harness[/bold]  {banner}")
     try:
         sandbox.check_available()
     except sandbox.SandboxUnavailable as e:
