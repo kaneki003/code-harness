@@ -29,6 +29,22 @@ def backend() -> str:
     raise SandboxUnavailable(
         f"no sandbox for platform '{sys.platform}'. Supported: macOS, Linux (Windows: use WSL2).")
 
+_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__"}
+
+def secret_files(workspace, limit: int = 2000) -> list[Path]:
+    """`.env*` files (not `.env.example`) inside the workspace. Only files that exist
+    when a command starts are found, and at most `limit` files are examined."""
+    found, seen = [], 0
+    for root, dirs, files in os.walk(workspace):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+        for name in files:
+            seen += 1
+            if seen > limit:
+                return found
+            if name.startswith(".env") and name != ".env.example":
+                found.append(Path(root) / name)
+    return found
+
 # ---------------------------------------------------------------- macOS (Seatbelt)
 
 def _sbpl(path) -> str:
@@ -60,6 +76,13 @@ def build_seatbelt_profile(workspace, tmpdir, home, extra_read=(), allow_network
     lines.append("(allow file-read-metadata)")               # lets cd/stat walk through parent folders
     for ws in _variants(workspace):
         lines.append(f"(allow file-read* file-write* (subpath {_sbpl(ws)}))")
+    # The LAST matching rule wins, so these deny rules must stay after the allow rule above.
+    for ws in _variants(workspace):
+        if (Path(ws) / ".git").is_dir():
+            lines.append(f"(deny file-write* (subpath {_sbpl(Path(ws) / '.git')}))")
+    for secret in secret_files(workspace):
+        for variant in _variants(secret):
+            lines.append(f"(deny file-read* file-write* (literal {_sbpl(variant)}))")
     for t in _variants(tmpdir):
         lines.append(f"(allow file-read* file-write* (subpath {_sbpl(t)}))")
     for extra in extra_read:
@@ -93,6 +116,11 @@ def _bwrap_base_args(workspace: Path, allow_network: bool) -> list[str]:
     if str(real_home) not in ("/", "/home", "/root"):
         args += ["--tmpfs", str(real_home)]
     args += ["--bind", str(workspace), str(workspace)]     # AFTER the tmpfs lines so it stays visible
+    git_dir = Path(workspace) / ".git"
+    if git_dir.is_dir():
+        args += ["--ro-bind", str(git_dir), str(git_dir)]  # commands cannot change git history
+    for secret in secret_files(workspace):
+        args += ["--ro-bind", "/dev/null", str(secret)]    # .env files read as empty
     args += ["--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent", "--new-session"]
     if not allow_network:
         args.append("--unshare-net")
