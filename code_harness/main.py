@@ -179,7 +179,7 @@ HELP = """Commands:
   /help            show this help
   /model           show the model in use
   /memory          list saved memories   (/memory clear  deletes them)
-  /clear           forget this conversation
+  /clear, /new           forget this conversation
   /exit            quit (also Ctrl+D)
 Ctrl+C stops the current task without quitting."""
 
@@ -193,16 +193,20 @@ def _handle_slash(command, history):
         ui.console.print(HELP)
     elif name == "/model":
         ui.console.print(ui.clean(f"model: {MODEL}\nworkspace: {TEST_DIR}"))
-    elif name == "/clear":
+    elif name in ("/clear", "/new"):
         history.clear()
         ui.info("Conversation cleared.")
     elif name == "/memory":
         mem = Path(os.environ["MEMORY_DIR"])
         files = sorted(p for p in mem.rglob("*") if p.is_file()) if mem.exists() else []
         if len(parts) > 1 and parts[1] == "clear":
+            if not files:
+                ui.info("No memories to delete.")
+                return
+            if not ui.confirm(f"Delete {len(files)} memory file(s)?", "/memory clear", {}):
+                ui.info("Cancelled.")
+                return
             shutil.rmtree(mem, ignore_errors=True)
-            mem.mkdir(parents=True, exist_ok=True)
-            ui.info(f"Deleted {len(files)} memory file(s).")
         else:
             ui.console.print(ui.clean("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)"))
     else:
