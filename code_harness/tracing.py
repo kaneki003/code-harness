@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -17,9 +18,14 @@ _RUN_USAGE_COMPLETE = True
 _PREVIEW_LIMIT = 200
 
 
+_TOKEN_RE = re.compile(r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,}|Bearer\s+[A-Za-z0-9._\-]{16,})")
+
+
 def _redact(value):
     if isinstance(value, str):
-        return value.replace(API_KEY, "[REDACTED]") if API_KEY else value
+        if API_KEY:
+            value = value.replace(API_KEY, "[REDACTED]")
+        return _TOKEN_RE.sub("[REDACTED]", value)
     if isinstance(value, list):
         return [_redact(item) for item in value]
     if isinstance(value, tuple):
@@ -42,6 +48,7 @@ def log_event(event: str, **fields):
             line = line.replace(API_KEY, "[REDACTED]")
         path = Path(TRACE_FILE).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(mode=0o600, exist_ok=True)
         with _LOCK:
             with path.open("a", encoding="utf-8") as trace_file:
                 trace_file.write(line + "\n")

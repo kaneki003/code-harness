@@ -5,6 +5,9 @@ from code_harness import config
 from code_harness.tracing import log_event, record_model_usage
 
 
+SESSION_TOKENS = {"total": 0}
+
+
 def chat_completion(purpose: str, **request: Any):
     model = request.get("model", config.MODEL)
     started_at = time.perf_counter()
@@ -37,6 +40,7 @@ def chat_completion(purpose: str, **request: Any):
         except Exception:
             pass
         try:
+            SESSION_TOKENS["total"] += total_tokens or 0
             record_model_usage(total_tokens)
         except Exception:
             pass

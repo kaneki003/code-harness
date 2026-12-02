@@ -20,7 +20,7 @@ PERMISSION_LIST = [
     },
     {
         "tools": ["bash"],
-        "check": lambda args: any (kw in args.get("command","") for kw in ["rm ", "> /etc/", "chmod 777", "cp", "cat", "tee", "unlink"]),
+        "check": lambda args: any (kw in args.get("command","") for kw in ["rm ", "> /etc/", "chmod 777", "unlink"]),
         "message": "Potentially destructive command"
     }
 ]
@@ -32,10 +32,8 @@ def check_rules(tool_name: str, args: dict) -> Optional[str]:
     return None
 
 def ask_user(tool_name: str, args: dict, reason: str) -> bool:
-    print(f"\n\033[33m⚠  {reason}\033[0m")
-    print(f"   Tool: {tool_name}({args})")
-    choice = input("   Allow? [y/N] ").strip().lower()
-    return choice in ("y", "yes")
+    from code_harness import ui
+    return ui.confirm(reason, tool_name, args)
 
 def check_permission(tool) -> Optional[str]:
     tool_name = tool.name

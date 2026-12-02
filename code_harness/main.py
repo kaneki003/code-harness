@@ -157,6 +157,9 @@ def agent_loop(messages: list):
             TodoNag = trigger_hook("TodoNag", response.tool_calls)
             if TodoNag:
                 messages.append({"role": "user", "content": TodoNag})
+    except KeyboardInterrupt:
+        reason = "interrupted"
+        raise
     except Exception:
         reason = "error"
         raise
@@ -167,21 +170,76 @@ def agent_loop(messages: list):
             duration=time.perf_counter() - started_at,
         )
 
+HELP = """Commands:
+  /help            show this help
+  /model           show the model in use
+  /memory          list saved memories   (/memory clear  deletes them)
+  /clear           forget this conversation
+  /exit            quit (also Ctrl+D)
+Ctrl+C stops the current task without quitting."""
+
+def _handle_slash(command, history):
+    import os, shutil
+    from pathlib import Path
+    from code_harness import ui
+    parts = command.split()
+    name = parts[0]
+    if name == "/help":
+        ui.console.print(HELP)
+    elif name == "/model":
+        ui.console.print(f"model: {MODEL}\nworkspace: {TEST_DIR}")
+    elif name == "/clear":
+        history.clear()
+        ui.info("Conversation cleared.")
+    elif name == "/memory":
+        mem = Path(os.environ["MEMORY_DIR"])
+        files = sorted(p for p in mem.rglob("*") if p.is_file()) if mem.exists() else []
+        if len(parts) > 1 and parts[1] == "clear":
+            shutil.rmtree(mem, ignore_errors=True)
+            mem.mkdir(parents=True, exist_ok=True)
+            ui.info(f"Deleted {len(files)} memory file(s).")
+        else:
+            ui.console.print("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)")
+    else:
+        ui.error(f"Unknown command {name}. Try /help")
+
 def run_interactive():
+    from code_harness import ui, llm, sandbox
     register_default_hooks()
-    print("Code Harness")
+    ui.console.print(f"[bold]Code Harness[/bold]  model={MODEL}  workspace={TEST_DIR}")
+    try:
+        sandbox.check_available()
+    except sandbox.SandboxUnavailable as e:
+        ui.error(f"Commands are DISABLED: {e}")
+    ui.info("Type /help for commands. Ctrl+C stops a running task; Ctrl+D quits.")
+    session = ui.make_prompt_session()
     history = []
     while True:
         try:
-            query = input("\033[36ms01 >> \033[0m")
-        except (EOFError, KeyboardInterrupt):
+            query = session.prompt("harness> ").strip()
+        except KeyboardInterrupt:
+            continue
+        except EOFError:
             break
-        if query.strip().lower() in ("q", "exit", ""):
-            break
+        if not query:
+            continue
+        if query.startswith("/"):
+            if query.split()[0] == "/exit":
+                break
+            _handle_slash(query, history)
+            continue
+        keep = len(history)
         trigger_hook("UserPromptSubmit", query)
         history.append({"role": "user", "content": query})
-        agent_loop(history)
-        # Print the model's final text response
-        response_content = history[-1]["content"]
-        print(response_content)
-        print()
+        try:
+            agent_loop(history)
+        except KeyboardInterrupt:
+            del history[keep:]          # drop the half-finished turn so history stays valid
+            ui.info("Interrupted. That request was discarded.")
+            continue
+        except Exception as e:
+            del history[keep:]
+            ui.error(f"{type(e).__name__}: {e}")
+            continue
+        ui.answer(history[-1].get("content", ""))
+        ui.info(f"tokens used this session: {llm.SESSION_TOKENS['total']}")

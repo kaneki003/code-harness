@@ -1,3 +1,5 @@
+from code_harness import ui
+
 def log_hook(tool):
-    """PreToolUse: logs tool being used"""
-    print(f"[HOOK] {tool.name}(...)")
+    """PreToolUse: show what the agent is about to do."""
+    ui.tool_line(tool.name, tool.arguments)
