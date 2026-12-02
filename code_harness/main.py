@@ -167,7 +167,7 @@ def agent_loop(messages: list):
             duration=time.perf_counter() - started_at,
         )
 
-if __name__ == "__main__":
+def run_interactive():
     register_default_hooks()
     print("Code Harness")
     history = []

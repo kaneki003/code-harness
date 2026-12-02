@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "code-harness"
+version = "0.1.0"
+description = "A small, readable coding agent for the terminal."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["openai>=1.40", "pyyaml>=6", "rich>=13", "prompt_toolkit>=3"]
+
+[project.scripts]
+harness = "code_harness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["code_harness*"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pexpect"]
