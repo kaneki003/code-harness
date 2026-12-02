@@ -1,6 +1,9 @@
 import os
 import subprocess
 from pathlib import Path
+
+from code_harness.sandbox import SandboxUnavailable, run_sandboxed
+
 TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
 
 def run_bash(command: str) -> str:
@@ -8,10 +11,12 @@ def run_bash(command: str) -> str:
     if any(d in command for d in dangerous):
         return "Error: Dangerous command detected"
     try:
-        r = subprocess.run(command, shell=True, cwd=TEST_DIR,
-                            capture_output=True, text=True, timeout=120)
-        out = (r.stdout+r.stderr).strip()
+        r = run_sandboxed(command, TEST_DIR, timeout=120,
+                          allow_network=os.getenv("HARNESS_ALLOW_NETWORK") == "1")
+        out = (r.stdout + r.stderr).strip()
         return out[:50000] if out else "(no output)"
+    except SandboxUnavailable as e:
+        return f"Error: command not run, sandbox unavailable. {e}"
     except subprocess.TimeoutExpired:
         return "Error: Execution took too long to respond"
     except (FileNotFoundError, OSError) as e:
