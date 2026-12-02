@@ -55,10 +55,14 @@ def _history_budget(system_message):
     remaining = CONTEXT_LIMIT - _request_size([system]) - SUMMARY_RESERVE
     return max(0, min(COMPACTION_BUDGET, remaining))
 
+def memory_enabled() -> bool:
+    import os
+    return os.getenv("HARNESS_MEMORY") == "1"
+
 def build_system(messages):
     SKILL_CATALOG = _cap_prompt_text(build_skill_catalog(), SKILL_CATALOG_LIMIT)
     MEMORY_CATALOG = _cap_prompt_text(
-        build_memory_catalog(messages),
+        build_memory_catalog(messages) if memory_enabled() else "",
         MEMORY_CATALOG_LIMIT,
     )
 
@@ -135,8 +139,9 @@ def agent_loop(messages: list):
                         messages.append({"role": "user", "content": notifications})
                         continue
                 trigger_hook("Stop", messages)
-                extract_new_memories(messages)
-                consolidate_memories(messages)
+                if memory_enabled():
+                    extract_new_memories(messages)
+                    consolidate_memories(messages)
                 return
 
             for tool_call in response.tool_calls:

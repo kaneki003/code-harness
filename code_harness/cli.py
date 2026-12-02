@@ -1,4 +1,5 @@
 """Command-line entry point: the `harness` command."""
+import os
 import argparse
 import getpass
 import sys
@@ -24,6 +25,7 @@ def main(argv=None) -> None:
     p.add_argument("--base-url", help="override the saved provider URL")
     p.add_argument("--setup", action="store_true", help="re-run first-time setup")
     p.add_argument("--version", action="version", version=f"harness {__version__}")
+    p.add_argument("--memory", action="store_true", help="remember things between sessions (costs extra model calls)")
     args = p.parse_args(argv)
 
     workspace = Path(args.workspace).expanduser().resolve()
@@ -41,6 +43,9 @@ def main(argv=None) -> None:
         sys.exit(f"Missing settings: {', '.join(missing)}. Run `harness --setup`.")
 
     settings.apply_env(workspace, cfg)          # must come BEFORE the import below
+    settings.apply_env(workspace, cfg)          # must come BEFORE the import below
+    if args.memory:
+        os.environ["HARNESS_MEMORY"] = "1"
     from code_harness.main import run_interactive
     run_interactive()
 
