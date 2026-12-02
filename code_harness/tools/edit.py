@@ -4,7 +4,7 @@ def run_edit(path: str, old_text: str, new_text: str) -> str:
     if not old_text:
         return "Error: old_text cannot be empty"
     try:
-        file_path = safe_path(path)
+        file_path = safe_path(path, write=True)
         text = file_path.read_text()
         matches = 0
         search_from = 0

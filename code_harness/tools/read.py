@@ -1,4 +1,4 @@
-from code_harness.utils import safe_path
+from code_harness.utils import ProtectedPathError, safe_path
 from code_harness.context_management.pre_processing import tool_result_path
 from typing import Optional
 
@@ -6,6 +6,8 @@ from typing import Optional
 def _readable_path(path: str):
     try:
         return safe_path(path)
+    except ProtectedPathError:
+        raise
     except ValueError:
         return tool_result_path(path)
 
