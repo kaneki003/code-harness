@@ -178,7 +178,9 @@ def agent_loop(messages: list):
 
 HELP = """Commands:
   /help            show this help
-  /model           show the model in use
+  /model [NAME]    show the model, or switch to NAME (saved)
+  /config          show model, provider URL, masked key, workspace
+  /key             change the API key (hidden prompt)
   /memory          list saved memories   (/memory clear  deletes them)
   /clear, /new     forget this conversation
   /exit            quit (also Ctrl+D)
@@ -187,13 +189,34 @@ Ctrl+C stops the current task without quitting."""
 def _handle_slash(command, history):
     import os, shutil
     from pathlib import Path
-    from code_harness import ui
+    from code_harness import ui, settings
     parts = command.split()
     name = parts[0]
     if name == "/help":
         ui.console.print(HELP)
     elif name == "/model":
-        ui.console.print(ui.clean(f"model: {config.MODEL}\nworkspace: {TEST_DIR}"))
+        if len(parts) > 1:
+            os.environ["MODEL"] = parts[1]
+            settings.update_config(model=parts[1])
+            ui.info(f"Model set to {parts[1]} (saved).")
+        else:
+            ui.console.print(ui.clean(f"model: {config.MODEL}\nworkspace: {TEST_DIR}"))
+    elif name == "/config":
+        ui.console.print(ui.clean(
+            f"model:     {config.MODEL}\n"
+            f"base-url:  {config.BASE_URL}\n"
+            f"api-key:   {settings.mask_key(config.API_KEY)}\n"
+            f"workspace: {TEST_DIR}\n"
+            f"memory:    {'on' if memory_enabled() else 'off'}"))
+    elif name == "/key":
+        import getpass
+        key = getpass.getpass("New API key (input hidden): ").strip()
+        if key:
+            os.environ["API_KEY"] = key
+            settings.update_config(api_key=key)
+            ui.info("API key updated (saved).")
+        else:
+            ui.info("Cancelled.")
     elif name in ("/clear", "/new"):
         history.clear()
         ui.info("Conversation cleared.")
