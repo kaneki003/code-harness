@@ -12,6 +12,7 @@ from code_harness.memory.memory_manager import build_memory_catalog, extract_new
 from code_harness.concurrency.start_task import start_task
 from code_harness.llm import chat_completion
 from code_harness.tracing import begin_run, end_run, log_event
+from code_harness import ui
 from code_harness.concurrency.background_task import (
     collect_background_results,
     has_background_tasks,
@@ -125,12 +126,13 @@ def agent_loop(messages: list):
                 )
 
             turns += 1
-            response = chat_completion(
-                "main_agent",
-                model=config.MODEL,
-                messages=messages,
-                tools=TOOLS
-            )
+            with ui.thinking():
+                response = chat_completion(
+                    "main_agent",
+                    model=config.MODEL,
+                    messages=messages,
+                    tools=TOOLS
+                )
             response = response.choices[0].message
             messages.append(response.model_dump(exclude_none=True))
             if not response.tool_calls:
@@ -242,7 +244,8 @@ def ctrl_c_should_quit(last_press, now, window=CTRL_C_WINDOW) -> bool:
     return last_press is not None and (now - last_press) <= window
 
 def run_interactive():
-    from code_harness import ui, llm, sandbox
+    from code_harness import llm, sandbox
+    from code_harness.errors import friendly_error
     register_default_hooks()
     banner = ui.clean(f"model={config.MODEL}  workspace={TEST_DIR}")
     ui.console.print(f"[bold]Code Harness[/bold]  {banner}")
@@ -287,7 +290,7 @@ def run_interactive():
             continue
         except Exception as e:
             del history[keep:]
-            ui.error(f"{type(e).__name__}: {e}")
+            ui.error(friendly_error(e))
             continue
         ui.answer(history[-1].get("content", ""))
         total = llm.SESSION_TOKENS["total"]

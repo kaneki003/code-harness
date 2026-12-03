@@ -19,6 +19,21 @@ def clean(text) -> str:
     """Make untrusted text safe for console.print: no control characters, no rich markup."""
     return escape(strip_controls(text))
 
+class _Elapsed:
+    """Re-rendered by rich on every refresh, so the seconds count up by themselves."""
+    def __init__(self):
+        import time
+        self.t0 = time.monotonic()
+
+    def __rich__(self):
+        import time
+        from rich.text import Text
+        return Text(f"thinking… {time.monotonic() - self.t0:.0f}s", style="dim")
+
+def thinking():
+    """Use as `with ui.thinking():` around a model call."""
+    return console.status(_Elapsed(), spinner="dots")
+
 def info(text: str) -> None:
     console.print(f"[dim]{clean(text)}[/dim]")
 
