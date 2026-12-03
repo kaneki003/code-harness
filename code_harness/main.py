@@ -13,6 +13,7 @@ from code_harness.concurrency.start_task import start_task
 from code_harness.llm import chat_completion
 from code_harness.tracing import begin_run, end_run, log_event
 from code_harness import ui
+from code_harness.reasoning import REASONING_FIELDS, extract_reasoning, thinking_enabled
 from code_harness.concurrency.background_task import (
     collect_background_results,
     has_background_tasks,
@@ -134,7 +135,13 @@ def agent_loop(messages: list):
                     tools=TOOLS
                 )
             response = response.choices[0].message
-            messages.append(response.model_dump(exclude_none=True))
+            reasoning = extract_reasoning(response)
+            if reasoning and thinking_enabled():
+                ui.reasoning(reasoning)
+            saved = response.model_dump(exclude_none=True)
+            for field in REASONING_FIELDS:
+                saved.pop(field, None)
+            messages.append(saved)
             if not response.tool_calls:
                 if has_background_tasks():
                     notifications = wait_for_background_tasks()
@@ -183,6 +190,7 @@ HELP = """Commands:
   /model [NAME]    show the model, or switch to NAME (saved)
   /config          show model, provider URL, masked key, workspace
   /key             change the API key (hidden prompt)
+  /thinking        on|off show the model's reasoning when the provider sends it
   /memory          list saved memories   (/memory clear  deletes them)
   /clear, /new     forget this conversation
   /exit            quit (also Ctrl+D)
@@ -235,6 +243,12 @@ def _handle_slash(command, history):
             shutil.rmtree(mem, ignore_errors=True)
         else:
             ui.console.print(ui.clean("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)"))
+    elif name == "/thinking":
+        if len(parts) == 2 and parts[1] in ("on", "off"):
+            os.environ["HARNESS_THINKING"] = "1" if parts[1] == "on" else "0"
+            ui.info(f"Reasoning display {parts[1]}.")
+        else:
+            ui.error("Usage: /thinking on|off")
     else:
         ui.error(f"Unknown command {name}. Try /help")
 

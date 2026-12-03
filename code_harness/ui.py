@@ -34,6 +34,9 @@ def thinking():
     """Use as `with ui.thinking():` around a model call."""
     return console.status(_Elapsed(), spinner="dots")
 
+def reasoning(text: str) -> None:
+    console.print(f"[dim italic]💭 {clean(text.strip())}[/dim italic]")
+
 def info(text: str) -> None:
     console.print(f"[dim]{clean(text)}[/dim]")
 
