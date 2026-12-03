@@ -40,8 +40,9 @@ def start_background_task(block, tool_call_id, tool_input: dict) -> str:
         except Exception as error:
             result = f"Background task failed: {type(error).__name__}: {error}"
         with background_condition:
-            background_tasks[bg_id]["status"] = "completed"
-            background_results[bg_id] = result
+            if bg_id in background_tasks:          # may have been cancelled meanwhile
+                background_tasks[bg_id]["status"] = "completed"
+                background_results[bg_id] = result
             background_condition.notify_all()
 
     thread = threading.Thread(target=worker, daemon=True)
@@ -53,11 +54,16 @@ def start_background_task(block, tool_call_id, tool_input: dict) -> str:
         raise
     return bg_id
 
+def cancel_background_tasks() -> None:
+    """Forget all background tasks (used on exit). Running threads are daemons and die with the program."""
+    with background_condition:
+        background_tasks.clear()
+        background_results.clear()
+        background_condition.notify_all()
 
 def has_background_tasks() -> bool:
     with background_lock:
         return bool(background_tasks)
-
 
 def check_background_tasks(task_id: Optional[str] = None) -> str:
     """Report background task states without consuming their results."""

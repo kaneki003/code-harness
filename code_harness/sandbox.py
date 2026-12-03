@@ -166,10 +166,23 @@ def check_available() -> None:
         raise SandboxUnavailable("bubblewrap is installed but cannot start (user namespaces may be "
                                  "disabled): " + r.stderr.decode(errors="replace").strip()[:300])
 
+_LIVE: set = set()          # process-group ids of commands that are running right now
+
+def kill_all() -> None:
+    """Kill every sandboxed command that is still running."""
+    for pid in list(_LIVE):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    _LIVE.clear()
+
 def _run_killing_group(argv, env, timeout, cwd):
     """Run argv; on timeout or Ctrl+C kill the WHOLE process group, not just the top process."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            stdin=subprocess.DEVNULL,
                             env=env, cwd=str(cwd), start_new_session=True)
+    _LIVE.add(proc.pid)
     try:
         out, err = proc.communicate(timeout=timeout)
     except BaseException:                       # TimeoutExpired, KeyboardInterrupt, anything
@@ -179,6 +192,8 @@ def _run_killing_group(argv, env, timeout, cwd):
             pass
         proc.communicate()
         raise
+    finally:
+        _LIVE.discard(proc.pid)
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 def run_sandboxed(command: str, workspace: Path, timeout: int = 120, allow_network: bool = False):
