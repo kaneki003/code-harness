@@ -18,6 +18,9 @@ def _first_run_setup() -> None:
     settings.save_config(api_key, base_url, model)
     print("Saved.\n")
 
+def _env_is_complete() -> bool:
+    return all(os.environ.get(k) for k in ("API_KEY", "BASE_URL", "MODEL"))
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="harness", description="A small coding agent.")
     p.add_argument("--workspace", default=".", help="folder the agent may work in (default: current folder)")
@@ -35,14 +38,20 @@ def main(argv=None) -> None:
     if problem:
         sys.exit(problem)
 
-    if args.setup or not settings.load_config():
-        _first_run_setup()
+    if args.setup or not (settings.load_config() or _env_is_complete()):
+        if not sys.stdin.isatty():
+            sys.exit("No settings found. Run `harness --setup` in a terminal, "
+                     "or set API_KEY, BASE_URL and MODEL.")
+        try:
+            _first_run_setup()
+        except (EOFError, KeyboardInterrupt):
+            sys.exit("\nSetup cancelled.")
+
     cfg = settings.resolve(workspace, args.model, args.base_url)
     missing = [k for k in ("api_key", "base_url", "model") if not cfg.get(k)]
     if missing:
         sys.exit(f"Missing settings: {', '.join(missing)}. Run `harness --setup`.")
 
-    settings.apply_env(workspace, cfg)          # must come BEFORE the import below
     settings.apply_env(workspace, cfg)          # must come BEFORE the import below
     if args.memory:
         os.environ["HARNESS_MEMORY"] = "1"

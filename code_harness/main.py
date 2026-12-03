@@ -179,7 +179,7 @@ HELP = """Commands:
   /help            show this help
   /model           show the model in use
   /memory          list saved memories   (/memory clear  deletes them)
-  /clear, /new           forget this conversation
+  /clear, /new     forget this conversation
   /exit            quit (also Ctrl+D)
 Ctrl+C stops the current task without quitting."""
 
