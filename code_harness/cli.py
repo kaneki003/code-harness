@@ -100,7 +100,10 @@ def main(argv=None) -> None:
     if args.memory:
         os.environ["HARNESS_MEMORY"] = "1"
     from code_harness.main import run_interactive
-    run_interactive()
+    try:
+        run_interactive()
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 if __name__ == "__main__":
     main()

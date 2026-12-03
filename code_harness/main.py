@@ -184,7 +184,7 @@ HELP = """Commands:
   /memory          list saved memories   (/memory clear  deletes them)
   /clear, /new     forget this conversation
   /exit            quit (also Ctrl+D)
-Ctrl+C stops the current task without quitting."""
+Ctrl+C stops a running task. At the prompt, press Ctrl+C twice (or Ctrl+D) to quit."""
 
 def _handle_slash(command, history):
     import os, shutil
@@ -236,6 +236,11 @@ def _handle_slash(command, history):
     else:
         ui.error(f"Unknown command {name}. Try /help")
 
+CTRL_C_WINDOW = 2.0   # seconds within which a second Ctrl+C quits
+
+def ctrl_c_should_quit(last_press, now, window=CTRL_C_WINDOW) -> bool:
+    return last_press is not None and (now - last_press) <= window
+
 def run_interactive():
     from code_harness import ui, llm, sandbox
     register_default_hooks()
@@ -245,13 +250,20 @@ def run_interactive():
         sandbox.check_available()
     except sandbox.SandboxUnavailable as e:
         ui.error(f"Commands are DISABLED: {e}")
-    ui.info("Type /help for commands. Ctrl+C stops a running task; Ctrl+D quits.")
+    ui.info("Type /help for commands. Ctrl+C stops a task; press it twice at the prompt to quit.")
     session = ui.make_prompt_session()
     history = []
+    last_ctrl_c = None
     while True:
         try:
             query = session.prompt("harness> ").strip()
+            last_ctrl_c = None
         except KeyboardInterrupt:
+            now = time.monotonic()
+            if ctrl_c_should_quit(last_ctrl_c, now):
+                break
+            last_ctrl_c = now
+            ui.info("Press Ctrl+C again to quit (or type /exit).")
             continue
         except EOFError:
             break
