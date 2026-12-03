@@ -18,10 +18,54 @@ def _first_run_setup() -> None:
     settings.save_config(api_key, base_url, model)
     print("Saved.\n")
 
+CONFIG_USAGE = """usage:
+  harness config show
+  harness config set model NAME
+  harness config set base-url URL
+  harness config set api-key          (asks with a hidden prompt)
+  harness config unset api-key"""
+
+def _config_command(args: list) -> None:
+    if not args or args == ["show"]:
+        cfg = settings.load_config()
+        print(f"file:     {settings.CONFIG_FILE}")
+        print(f"base-url: {cfg.get('base_url') or '(not set)'}")
+        print(f"model:    {cfg.get('model') or '(not set)'}")
+        print(f"api-key:  {settings.mask_key(cfg.get('api_key'))}")
+        return
+    if args[0] == "set" and len(args) >= 2:
+        what = args[1]
+        if what == "model" and len(args) == 3:
+            settings.update_config(model=args[2])
+        elif what == "base-url" and len(args) == 3:
+            problem = settings.check_base_url(args[2])
+            if problem:
+                sys.exit(problem)
+            if args[2].startswith("http://") and not any(h in args[2] for h in ("localhost", "127.0.0.1")):
+                print("Warning: http:// sends your key unencrypted. Use https:// for remote providers.")
+            settings.update_config(base_url=args[2])
+        elif what == "api-key" and len(args) == 2:
+            key = getpass.getpass("API key (input hidden): ").strip()
+            if not key:
+                sys.exit("No key entered. Nothing changed.")
+            settings.update_config(api_key=key)
+        else:
+            sys.exit(CONFIG_USAGE)
+        print("Saved.")
+        return
+    if args == ["unset", "api-key"]:
+        settings.update_config(api_key="")
+        print("API key removed.")
+        return
+    sys.exit(CONFIG_USAGE)
+
 def _env_is_complete() -> bool:
     return all(os.environ.get(k) for k in ("API_KEY", "BASE_URL", "MODEL"))
 
 def main(argv=None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "config":
+        return _config_command(argv[1:])
     p = argparse.ArgumentParser(prog="harness", description="A small coding agent.")
     p.add_argument("--workspace", default=".", help="folder the agent may work in (default: current folder)")
     p.add_argument("--model", help="override the saved model name")

@@ -35,6 +35,24 @@ def save_config(api_key: str, base_url: str, model: str) -> None:
         f.write(body)
     os.chmod(CONFIG_FILE, 0o600)
 
+def update_config(**fields) -> dict:
+    """Change only the given fields (api_key, base_url, model) in the saved config."""
+    cfg = load_config()
+    cfg.update({k: v for k, v in fields.items() if v is not None})
+    save_config(cfg.get("api_key", ""), cfg.get("base_url", ""), cfg.get("model", ""))
+    return cfg
+
+def mask_key(key) -> str:
+    if not key:
+        return "(not set)"
+    return "****" + key[-4:] if len(key) > 8 else "****"
+
+def check_base_url(url: str) -> str | None:
+    """Return a problem description, or None if the URL looks usable."""
+    if not (url.startswith("http://") or url.startswith("https://")):
+        return "The URL must start with http:// or https://"
+    return None
+
 def project_state_dir(workspace: Path) -> Path:
     """Per-project folder: ~/.code-harness/projects/<name>-<hash>/"""
     digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:8]
