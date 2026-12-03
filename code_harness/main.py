@@ -275,6 +275,8 @@ def run_interactive():
             _handle_slash(query, history)
             continue
         keep = len(history)
+        started = time.perf_counter()
+        tokens_before = llm.SESSION_TOKENS["total"]
         trigger_hook("UserPromptSubmit", query)
         history.append({"role": "user", "content": query})
         try:
@@ -288,4 +290,5 @@ def run_interactive():
             ui.error(f"{type(e).__name__}: {e}")
             continue
         ui.answer(history[-1].get("content", ""))
-        ui.info(f"tokens used this session: {llm.SESSION_TOKENS['total']}")
+        total = llm.SESSION_TOKENS["total"]
+        ui.info(ui.format_footer(time.perf_counter() - started, total - tokens_before, total))

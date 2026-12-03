@@ -51,6 +51,10 @@ def confirm(reason: str, tool_name: str, args: dict) -> bool:
     except (EOFError, KeyboardInterrupt):
         return False
 
+def format_footer(seconds: float, request_tokens: int, session_tokens: int) -> str:
+    tokens = f"tokens {request_tokens:,}" if request_tokens else "tokens: unavailable"
+    return f"took {seconds:.1f}s · {tokens} (session {session_tokens:,})"
+
 def make_prompt_session():
     from prompt_toolkit import PromptSession
     from prompt_toolkit.history import FileHistory

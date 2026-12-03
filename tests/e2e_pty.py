@@ -12,7 +12,7 @@ try:
     c.expect("Model name"); c.sendline("fake-model")
     c.expect("API key"); c.sendline("sk-secret-abcdefghij")
     c.expect("harness>"); c.sendline("make hello.txt")
-    c.expect("All done"); c.expect("tokens used"); c.expect("harness>")
+    c.expect("All done"); c.expect("took"); c.expect("harness>")
     assert open(os.path.join(proj, "hello.txt")).read() == "hi", "file not written"
     c.sendline("/help"); c.expect("Ctrl\\+C"); c.expect("harness>")
     c.sendcontrol("d"); c.expect(pexpect.EOF)
