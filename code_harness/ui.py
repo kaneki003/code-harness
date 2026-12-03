@@ -70,6 +70,16 @@ def format_footer(seconds: float, request_tokens: int, session_tokens: int) -> s
     tokens = f"tokens {request_tokens:,}" if request_tokens else "tokens: unavailable"
     return f"took {seconds:.1f}s · {tokens} (session {session_tokens:,})"
 
+def confirm_change(path: str, old: str, new: str) -> str:
+    """Show the diff and return "y", "n" or "a" (always, for this session)."""
+    console.print(f"\n[yellow]⚠ Change to {clean(path)}[/yellow]")
+    show_diff(path, old, new)
+    try:
+        answer = console.input(escape("  Apply? [y]es / [n]o / [a]lways this session: ")).strip().lower()
+    except (EOFError, KeyboardInterrupt, OSError):
+        return "n"
+    return {"y": "y", "yes": "y", "a": "a", "always": "a"}.get(answer, "n")
+
 def make_prompt_session():
     from prompt_toolkit import PromptSession
     from prompt_toolkit.history import FileHistory

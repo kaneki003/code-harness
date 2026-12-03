@@ -2,7 +2,7 @@
 import os, shutil, subprocess, sys, tempfile, time
 import pexpect
 tmp = tempfile.mkdtemp(); proj = os.path.join(tmp, "proj"); os.mkdir(proj)
-env = dict(os.environ, CODE_HARNESS_HOME=os.path.join(tmp, "home"), TERM="xterm")
+env = dict(os.environ, CODE_HARNESS_HOME=os.path.join(tmp, "home"), TERM="xterm", HARNESS_AUTO_APPROVE="1")
 for k in ("API_KEY", "MODEL", "BASE_URL"): env.pop(k, None)
 server = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(__file__), "fake_server.py"), "8765"])
 time.sleep(1)
