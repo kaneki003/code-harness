@@ -1,6 +1,7 @@
 import json
 
-from code_harness.config import MODEL, TEST_DIR
+from code_harness import config
+from code_harness.config import TEST_DIR
 from code_harness.concurrency.start_task import start_task
 from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
@@ -182,7 +183,7 @@ def spawn_subagent(description: str):
 
         response = chat_completion(
             "subagent",
-            model=MODEL,
+            model=config.MODEL,
             messages=messages,
             tools=SUB_TOOLS
         )

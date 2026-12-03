@@ -3,7 +3,7 @@ import time
 import json
 import copy
 from pathlib import Path
-from code_harness.config import MODEL
+from code_harness import config
 from openai import APIError
 from code_harness.llm import chat_completion
 
@@ -33,7 +33,7 @@ def _summarize_chunk(messages):
               "4. remaining work, 5. user constraints.\nBe compact but concrete.\n\n" + conversation)
     response = chat_completion(
         "history_summary",
-        model=MODEL,
+        model=config.MODEL,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=2000
     )

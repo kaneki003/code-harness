@@ -1,4 +1,4 @@
-from code_harness.config import MODEL
+from code_harness import config
 from code_harness.llm import chat_completion
 from .memory_registry import (
     MEMORY_REGISTRY,
@@ -55,7 +55,7 @@ def _extract_relevant_memories(messages) -> str:
     try:
         response = chat_completion(
             "memory_selection",
-            model=MODEL,
+            model=config.MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
         indices = _extract_indices(response)
@@ -141,7 +141,7 @@ def extract_new_memories(messages: list) -> list[dict]:
     try:
         response = chat_completion(
             "memory_extraction",
-            model=MODEL,
+            model=config.MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
         new_memories = _extract_registry(response, require_scope=True)
@@ -180,7 +180,7 @@ def consolidate_memories(messages: list):
     try:
         response = chat_completion(
             "memory_consolidation",
-            model=MODEL,
+            model=config.MODEL,
             messages=[{"role": "user", "content": prompt}]
         )
         new_memories = _extract_registry(response)

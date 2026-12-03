@@ -4,12 +4,6 @@ import re
 import threading
 from pathlib import Path
 
-try:
-    from code_harness.config import API_KEY
-except Exception:
-    API_KEY = None
-
-
 TRACE_FILE = os.getenv("TRACE_FILE")
 _LOCK = threading.Lock()
 _RUN_ACTIVE = False
@@ -23,8 +17,9 @@ _TOKEN_RE = re.compile(r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[
 
 def _redact(value):
     if isinstance(value, str):
-        if API_KEY:
-            value = value.replace(API_KEY, "[REDACTED]")
+        api_key = os.getenv("API_KEY")
+        if api_key:
+            value = value.replace(api_key, "[REDACTED]")
         return _TOKEN_RE.sub("[REDACTED]", value)
     if isinstance(value, list):
         return [_redact(item) for item in value]
@@ -44,8 +39,9 @@ def log_event(event: str, **fields):
     try:
         record = _redact({"event": event, **fields})
         line = json.dumps(record, ensure_ascii=False, default=str)
-        if API_KEY:
-            line = line.replace(API_KEY, "[REDACTED]")
+        api_key = os.getenv("API_KEY")
+        if api_key:
+            line = line.replace(api_key, "[REDACTED]")
         path = Path(TRACE_FILE).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(mode=0o600, exist_ok=True)

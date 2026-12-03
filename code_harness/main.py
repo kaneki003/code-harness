@@ -1,6 +1,7 @@
 import json
 import time
-from code_harness.config import MODEL, TEST_DIR
+from code_harness import config
+from code_harness.config import TEST_DIR
 
 from code_harness.tools.tool_registry import TOOLS
 from code_harness.hooks.hooks_registry import register_default_hooks, trigger_hook
@@ -126,7 +127,7 @@ def agent_loop(messages: list):
             turns += 1
             response = chat_completion(
                 "main_agent",
-                model=MODEL,
+                model=config.MODEL,
                 messages=messages,
                 tools=TOOLS
             )
@@ -192,7 +193,7 @@ def _handle_slash(command, history):
     if name == "/help":
         ui.console.print(HELP)
     elif name == "/model":
-        ui.console.print(ui.clean(f"model: {MODEL}\nworkspace: {TEST_DIR}"))
+        ui.console.print(ui.clean(f"model: {config.MODEL}\nworkspace: {TEST_DIR}"))
     elif name in ("/clear", "/new"):
         history.clear()
         ui.info("Conversation cleared.")
@@ -215,7 +216,7 @@ def _handle_slash(command, history):
 def run_interactive():
     from code_harness import ui, llm, sandbox
     register_default_hooks()
-    banner = ui.clean(f"model={MODEL}  workspace={TEST_DIR}")
+    banner = ui.clean(f"model={config.MODEL}  workspace={TEST_DIR}")
     ui.console.print(f"[bold]Code Harness[/bold]  {banner}")
     try:
         sandbox.check_available()
