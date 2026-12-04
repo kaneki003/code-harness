@@ -48,7 +48,7 @@ def test_worker_survives_cancel(harness, monkeypatch):
     gate = threading.Event()
     errors = []
     monkeypatch.setattr(threading, "excepthook", lambda args: errors.append(args))
-    monkeypatch.setattr(bt, "execute_task", lambda *a, **k: (gate.wait(5), "done")[1])
+    monkeypatch.setattr(bt, "execute_tool_call", lambda *a, **k: (gate.wait(5), "done")[1])
     bt.start_background_task(SimpleNamespace(name="x", arguments="{}"), "id1", {})
     bt.cancel_background_tasks()
     gate.set()

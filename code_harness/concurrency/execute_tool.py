@@ -4,7 +4,7 @@ from code_harness.hooks.hooks_registry import trigger_hook
 from code_harness.context_management.pre_processing import limit_tool_output
 from code_harness.tracing import log_tool_result
 
-def execute_task(block, tool_call_id, tool_input: dict) -> str:
+def execute_tool_call(block, tool_call_id, tool_input: dict) -> str:
     from code_harness.tools.tool_registry import TOOL_HANDLERS
 
     tool_name = block.name

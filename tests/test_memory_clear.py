@@ -1,7 +1,7 @@
 def _seed(ws_home):
     import os
     from pathlib import Path
-    mem = Path(os.environ["MEMORY_DIR"]); mem.mkdir(parents=True, exist_ok=True)
+    mem = Path(os.environ["HARNESS_MEMORY_DIR"]); mem.mkdir(parents=True, exist_ok=True)
     (mem / "a.md").write_text("x")
     return mem
 

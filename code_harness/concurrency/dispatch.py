@@ -1,13 +1,13 @@
 import time
 from .background_task import start_background_task
-from .execute_task import execute_task
+from .execute_tool import execute_tool_call
 from code_harness.tracing import log_event, log_tool_result
 
 def should_run_background(tool_input: dict) -> bool:
     """Run in the background only when explicitly requested."""
     return tool_input.get("run_in_background") is True
 
-def start_task(
+def dispatch_tool_call(
     tool_call,
     allowed_tools=None,
     foreground_only=False,
@@ -63,4 +63,4 @@ def start_task(
         return (f"[Background task {bg_id} started] "
                 f"Result will be available when complete.")
     else:
-        return execute_task(block, tool_call_id, tool_input)
+        return execute_tool_call(block, tool_call_id, tool_input)

@@ -22,5 +22,5 @@ def test_key_change(harness, monkeypatch):
     from code_harness import settings
     monkeypatch.setattr(getpass, "getpass", lambda prompt="": "sk-fresh-key-7777")
     main._handle_slash("/key", [])
-    assert os.environ["API_KEY"] == "sk-fresh-key-7777"
+    assert os.environ["HARNESS_API_KEY"] == "sk-fresh-key-7777"
     assert settings.load_config()["api_key"] == "sk-fresh-key-7777"

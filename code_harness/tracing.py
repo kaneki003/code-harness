@@ -4,7 +4,7 @@ import re
 import threading
 from pathlib import Path
 
-TRACE_FILE = os.getenv("TRACE_FILE")
+TRACE_FILE = os.getenv("HARNESS_TRACE_FILE")
 _LOCK = threading.Lock()
 _RUN_ACTIVE = False
 _RUN_TOTAL_TOKENS = 0
@@ -17,7 +17,7 @@ _TOKEN_RE = re.compile(r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[
 
 def _redact(value):
     if isinstance(value, str):
-        api_key = os.getenv("API_KEY")
+        api_key = os.getenv("HARNESS_API_KEY")
         if api_key:
             value = value.replace(api_key, "[REDACTED]")
         return _TOKEN_RE.sub("[REDACTED]", value)
@@ -39,7 +39,7 @@ def log_event(event: str, **fields):
     try:
         record = _redact({"event": event, **fields})
         line = json.dumps(record, ensure_ascii=False, default=str)
-        api_key = os.getenv("API_KEY")
+        api_key = os.getenv("HARNESS_API_KEY")
         if api_key:
             line = line.replace(api_key, "[REDACTED]")
         path = Path(TRACE_FILE).expanduser()

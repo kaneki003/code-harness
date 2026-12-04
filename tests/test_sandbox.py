@@ -70,7 +70,7 @@ def test_cannot_read_home_secrets(bash):
 def test_no_api_key_in_env(bash):
     run, *_ = bash
     out = run("env; cat /proc/self/environ 2>/dev/null | tr '\\0' '\\n'")
-    assert "sk-test-123456" not in out and "API_KEY" not in out
+    assert "sk-test-123456" not in out and "HARNESS_API_KEY" not in out
 
 @works
 def test_network_is_off(bash):

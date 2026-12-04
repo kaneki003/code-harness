@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from code_harness.config import WORKSPACE_DIR
+
 DENY_LIST = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]
 
 def check_deny_list(command: str) -> Optional[str]:
@@ -10,12 +12,10 @@ def check_deny_list(command: str) -> Optional[str]:
             return f"Command rejected: {pattern} is in deny list."
     return None
 
-TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
-
 PERMISSION_LIST = [
     {
         "tools": ["write", "edit"],
-        "check": lambda args: not ((TEST_DIR / args.get("path","")).resolve().is_relative_to(TEST_DIR)),
+        "check": lambda args: not ((WORKSPACE_DIR / args.get("path","")).resolve().is_relative_to(WORKSPACE_DIR)),
         "message": "Writing outside work directory"
     },
     {

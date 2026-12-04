@@ -3,7 +3,7 @@ from pathlib import Path
 from dataclasses import dataclass, asdict
 import uuid
 import json
-TODOS_DIR = Path(os.getenv("TODOS_DIR") or "todos")
+TODOS_DIR = Path(os.getenv("HARNESS_TODOS_DIR") or "todos")
 # TODO: Tasks cleanup (lazily) after agent loop is finished
 @dataclass
 class Task:

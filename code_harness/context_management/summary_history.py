@@ -7,7 +7,7 @@ from code_harness import config
 from openai import APIError
 from code_harness.llm import chat_completion
 
-TRANSCRIPT_DIR = Path(os.getenv("TRANSCRIPT_DIR", "transcripts"))
+TRANSCRIPT_DIR = Path(os.getenv("HARNESS_TRANSCRIPT_DIR", "transcripts"))
 COMPACTION_BUDGET = 25_000
 SUMMARY_CHUNK_CHARS = 40_000
 MAX_SUMMARY_CHARS = 4_000

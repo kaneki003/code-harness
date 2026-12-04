@@ -85,7 +85,7 @@ def main(argv=None) -> None:
     if args.setup or not (settings.load_config() or _env_is_complete()):
         if not sys.stdin.isatty():
             sys.exit("No settings found. Run `harness --setup` in a terminal, "
-                     "or set API_KEY, BASE_URL and MODEL.")
+                     "or set HARNESS_API_KEY, HARNESS_BASE_URL and HARNESS_MODEL.")
         try:
             _first_run_setup()
         except (EOFError, KeyboardInterrupt):
@@ -104,6 +104,11 @@ def main(argv=None) -> None:
         run_interactive()
     except KeyboardInterrupt:
         sys.exit(130)
+    finally:
+        from code_harness import sandbox
+        from code_harness.concurrency.background_task import cancel_background_tasks
+        cancel_background_tasks()
+        sandbox.kill_all()
 
 if __name__ == "__main__":
     main()

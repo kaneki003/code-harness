@@ -1,8 +1,8 @@
 import json
 
 from code_harness import config
-from code_harness.config import TEST_DIR
-from code_harness.concurrency.start_task import start_task
+from code_harness.config import WORKSPACE_DIR
+from code_harness.concurrency.dispatch import dispatch_tool_call
 from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
 from code_harness.hooks.hooks_registry import trigger_hook
@@ -15,7 +15,7 @@ SUBAGENT_CONTEXT_LIMIT = 50_000
 SUMMARY_RESERVE = 9_000
 
 SYSTEM_MESSAGE = f"""
-You are a coding subagent operating in: {TEST_DIR}.
+You are a coding subagent operating in: {WORKSPACE_DIR}.
 
 {SUB_SKILL_CATALOG}
 Rules:
@@ -23,7 +23,7 @@ Rules:
 - Use tools only when the user's request requires inspecting or modifying files,
   running commands, or performing other local actions.
 - For coding tasks, inspect only the files necessary to complete the task.
-- Your exploration scope to the file system is strictly limited to {TEST_DIR}.Any query/command/request beyond that will not be processed.
+- Your exploration scope to the file system is strictly limited to {WORKSPACE_DIR}.Any query/command/request beyond that will not be processed.
 - Do not explore the entire file system unless explicitly asked or necessary.
 - Never repeat a command unless necessary to make progress.
 - Keep responses concise.
@@ -195,7 +195,7 @@ def spawn_subagent(description: str):
             break
 
         for tool_call in response.tool_calls:
-            output = start_task(
+            output = dispatch_tool_call(
                 tool_call,
                 allowed_tools=SUB_TOOL_NAMES,
                 foreground_only=True,

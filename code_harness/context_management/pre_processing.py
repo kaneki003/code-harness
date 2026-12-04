@@ -6,7 +6,7 @@ import re
 TOOL_OUTPUT_LIMIT = 10_000
 DEFAULT_TOOL_RESULTS_DIR = Path(__file__).resolve().parents[2] / "tool_results"
 TOOL_RESULTS_DIR = Path(
-    os.getenv("TOOL_RESULTS_DIR", str(DEFAULT_TOOL_RESULTS_DIR))
+    os.getenv("HARNESS_TOOL_RESULTS_DIR", str(DEFAULT_TOOL_RESULTS_DIR))
 ).expanduser()
 
 

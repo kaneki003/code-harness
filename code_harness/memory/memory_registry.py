@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 import yaml
 
-MEMORY_DIR = Path(os.getenv("MEMORY_DIR"))
+MEMORY_DIR = Path(os.getenv("HARNESS_MEMORY_DIR"))
 MEMORY_REGISTRY: list[dict] = []
 
 def build_registry():

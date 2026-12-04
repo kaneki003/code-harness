@@ -4,7 +4,7 @@ from .glob import run_glob
 from .read import run_read
 from .write import run_write
 from .todo import get_task, list_tasks, create_task, claim_task, complete_task
-from .task import spawn_subagent
+from .subagent import spawn_subagent
 from .load_skill import load_skill
 from code_harness.concurrency.background_task import check_background_tasks, wait_background_tasks
 

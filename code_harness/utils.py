@@ -1,7 +1,6 @@
 import os
 from pathlib import Path
-
-TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
+from code_harness.config import WORKSPACE_DIR
 
 
 class ProtectedPathError(ValueError):
@@ -9,11 +8,11 @@ class ProtectedPathError(ValueError):
 
 
 def safe_path(p: str, write: bool = False) -> Path:
-    path = (TEST_DIR / p).resolve()
-    if not path.is_relative_to(TEST_DIR):
+    path = (WORKSPACE_DIR / p).resolve()
+    if not path.is_relative_to(WORKSPACE_DIR):
         raise ValueError(f"Path escapes test directory: {p}")
     if path.name.startswith(".env") and path.name != ".env.example":
         raise ProtectedPathError(f"Refusing to touch a secrets file: {p}")
-    if write and ".git" in path.relative_to(TEST_DIR).parts:
+    if write and ".git" in path.relative_to(WORKSPACE_DIR).parts:
         raise ProtectedPathError(f"Refusing to modify .git: {p}")
     return path

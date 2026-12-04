@@ -1,6 +1,6 @@
 import threading
 from typing import Optional
-from .execute_task import execute_task
+from .execute_tool import execute_tool_call
 
 _bg_counter = 0
 background_tasks: dict[str, dict] = {}
@@ -36,7 +36,7 @@ def start_background_task(block, tool_call_id, tool_input: dict) -> str:
 
     def worker():
         try:
-            result = execute_task(block, tool_call_id, tool_input)
+            result = execute_tool_call(block, tool_call_id, tool_input)
         except Exception as error:
             result = f"Background task failed: {type(error).__name__}: {error}"
         with background_condition:

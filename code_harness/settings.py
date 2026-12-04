@@ -7,7 +7,7 @@ import os
 import tomllib
 from pathlib import Path
 
-HOME = Path(os.environ.get("CODE_HARNESS_HOME", "~/.code-harness")).expanduser()
+HOME = Path(os.environ.get("HARNESS_HOME", "~/.code-harness")).expanduser()
 CONFIG_FILE = HOME / "config.toml"
 
 def load_config() -> dict:
@@ -73,9 +73,9 @@ def resolve(workspace: Path, model=None, base_url=None) -> dict:
     """Merge CLI flags > environment variables > config file."""
     saved = load_config()
     return {
-        "api_key": os.environ.get("API_KEY") or saved.get("api_key"),
-        "base_url": base_url or os.environ.get("BASE_URL") or saved.get("base_url"),
-        "model": model or os.environ.get("MODEL") or saved.get("model"),
+        "api_key": os.environ.get("HARNESS_API_KEY") or saved.get("api_key"),
+        "base_url": base_url or os.environ.get("HARNESS_BASE_URL") or saved.get("base_url"),
+        "model": model or os.environ.get("HARNESS_MODEL") or saved.get("model"),
     }
 
 def apply_env(workspace: Path, cfg: dict) -> None:
@@ -85,17 +85,17 @@ def apply_env(workspace: Path, cfg: dict) -> None:
     """
     state = project_state_dir(workspace)
     values = {
-        "API_KEY": cfg["api_key"],
-        "BASE_URL": cfg["base_url"],
-        "MODEL": cfg["model"],
-        "TEST_DIR": str(workspace),
-        "MEMORY_DIR": str(state / "memory"),
-        "TODOS_DIR": str(state / "todos"),
-        "TOOL_RESULTS_DIR": str(state / "tool_results"),
-        "TRANSCRIPT_DIR": str(state / "transcripts"),
-        "SKILL_DIR": str(HOME / "skills"),
+        "HARNESS_API_KEY": cfg["api_key"],
+        "HARNESS_BASE_URL": cfg["base_url"],
+        "HARNESS_MODEL": cfg["model"],
+        "HARNESS_WORKSPACE": str(workspace),
+        "HARNESS_MEMORY_DIR": str(state / "memory"),
+        "HARNESS_TODOS_DIR": str(state / "todos"),
+        "HARNESS_TOOL_RESULTS_DIR": str(state / "tool_results"),
+        "HARNESS_TRANSCRIPT_DIR": str(state / "transcripts"),
+        "HARNESS_SKILL_DIR": str(HOME / "skills"),
     }
     for key, value in values.items():
         os.environ[key] = value
-    for key in ("MEMORY_DIR", "TODOS_DIR", "TOOL_RESULTS_DIR", "TRANSCRIPT_DIR"):
+    for key in ("HARNESS_MEMORY_DIR", "HARNESS_TODOS_DIR", "HARNESS_TOOL_RESULTS_DIR", "HARNESS_TRANSCRIPT_DIR"):
         Path(values[key]).mkdir(parents=True, exist_ok=True)

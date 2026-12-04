@@ -3,7 +3,7 @@ import yaml
 from pathlib import Path
 
 SKILL_REGISTRY: dict[str, dict] = {}
-SKILL_DIR = Path(os.getenv("SKILL_DIR"))
+SKILL_DIR = Path(os.getenv("HARNESS_SKILL_DIR"))
 
 def _parse_frontmatter(text: str) -> tuple[dict, str]:
     """Parse YAML frontmatter from SKILL.md. Returns (meta, body)."""

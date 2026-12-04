@@ -3,15 +3,14 @@ import subprocess
 from pathlib import Path
 
 from code_harness.sandbox import SandboxUnavailable, run_sandboxed
-
-TEST_DIR = Path(os.getenv("TEST_DIR")).resolve()
+from code_harness.config import WORKSPACE_DIR
 
 def run_bash(command: str) -> str:
     dangerous = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]
     if any(d in command for d in dangerous):
         return "Error: Dangerous command detected"
     try:
-        r = run_sandboxed(command, TEST_DIR, timeout=120,
+        r = run_sandboxed(command, WORKSPACE_DIR, timeout=120,
                           allow_network=os.getenv("HARNESS_ALLOW_NETWORK") == "1")
         out = (r.stdout + r.stderr).strip()
         return out[:50000] if out else "(no output)"

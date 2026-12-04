@@ -1,7 +1,7 @@
 import json
 import time
 from code_harness import config
-from code_harness.config import TEST_DIR
+from code_harness.config import WORKSPACE_DIR
 
 from code_harness.tools.tool_registry import TOOLS
 from code_harness.hooks.hooks_registry import register_default_hooks, trigger_hook
@@ -9,7 +9,7 @@ from code_harness.skills.skills_registry import build_skill_catalog
 from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
 from code_harness.memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
-from code_harness.concurrency.start_task import start_task
+from code_harness.concurrency.dispatch import dispatch_tool_call
 from code_harness.llm import chat_completion
 from code_harness.tracing import begin_run, end_run, log_event
 from code_harness import ui
@@ -70,7 +70,7 @@ def build_system(messages):
     )
 
     prompt = (f"""
-    You are a coding agent operating in: {TEST_DIR}.
+    You are a coding agent operating in: {WORKSPACE_DIR}.
 
     Rules:
     - For greetings and simple questions, respond directly without using bash.
@@ -79,7 +79,7 @@ def build_system(messages):
     - For multi-step work, use create_task to plan tasks with dependencies.
     - Use claim_task when starting a task and complete_task when it is finished.
     - For coding tasks, inspect only the files necessary to complete the task.
-    - Your exploration scope to the file system is strictly limited to {TEST_DIR}.Any query/command/request beyond that will not be processed.
+    - Your exploration scope to the file system is strictly limited to {WORKSPACE_DIR}.Any query/command/request beyond that will not be processed.
     - Full tool-output paths are the only read exception; use the shown path to inspect saved results.
     - Do not explore the entire file system unless explicitly asked or necessary.
     - After receiving sufficient command output, stop using tools and answer the user.
@@ -155,7 +155,7 @@ def agent_loop(messages: list):
                 return
 
             for tool_call in response.tool_calls:
-                output = start_task(tool_call)
+                output = dispatch_tool_call(tool_call)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
@@ -206,23 +206,23 @@ def _handle_slash(command, history):
         ui.console.print(HELP)
     elif name == "/model":
         if len(parts) > 1:
-            os.environ["MODEL"] = parts[1]
+            os.environ["HARNESS_MODEL"] = parts[1]
             settings.update_config(model=parts[1])
             ui.info(f"Model set to {parts[1]} (saved).")
         else:
-            ui.console.print(ui.clean(f"model: {config.MODEL}\nworkspace: {TEST_DIR}"))
+            ui.console.print(ui.clean(f"model: {config.MODEL}\nworkspace: {WORKSPACE_DIR}"))
     elif name == "/config":
         ui.console.print(ui.clean(
             f"model:     {config.MODEL}\n"
             f"base-url:  {config.BASE_URL}\n"
             f"api-key:   {settings.mask_key(config.API_KEY)}\n"
-            f"workspace: {TEST_DIR}\n"
+            f"workspace: {WORKSPACE_DIR}\n"
             f"memory:    {'on' if memory_enabled() else 'off'}"))
     elif name == "/key":
         import getpass
         key = getpass.getpass("New API key (input hidden): ").strip()
         if key:
-            os.environ["API_KEY"] = key
+            os.environ["HARNESS_API_KEY"] = key
             settings.update_config(api_key=key)
             ui.info("API key updated (saved).")
         else:
@@ -231,7 +231,7 @@ def _handle_slash(command, history):
         history.clear()
         ui.info("Conversation cleared.")
     elif name == "/memory":
-        mem = Path(os.environ["MEMORY_DIR"])
+        mem = Path(os.environ["HARNESS_MEMORY_DIR"])
         files = sorted(p for p in mem.rglob("*") if p.is_file()) if mem.exists() else []
         if len(parts) > 1 and parts[1] == "clear":
             if not files:
@@ -261,7 +261,7 @@ def run_interactive():
     from code_harness import llm, sandbox
     from code_harness.errors import friendly_error
     register_default_hooks()
-    banner = ui.clean(f"model={config.MODEL}  workspace={TEST_DIR}")
+    banner = ui.clean(f"model={config.MODEL}  workspace={WORKSPACE_DIR}")
     ui.console.print(f"[bold]Code Harness[/bold]  {banner}")
     try:
         sandbox.check_available()
