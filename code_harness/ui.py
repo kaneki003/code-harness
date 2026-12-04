@@ -34,6 +34,60 @@ def thinking():
     """Use as `with ui.thinking():` around a model call."""
     return console.status(_Elapsed(), spinner="dots")
 
+_STREAM = {"last_chars": 0}
+
+def reset_stream_state() -> None:
+    _STREAM["last_chars"] = 0
+
+def last_stream_chars() -> int:
+    """How many answer characters the most recent model call printed live."""
+    return _STREAM["last_chars"]
+
+class StreamPrinter:
+    """Use as `with ui.StreamPrinter(show_reasoning) as p:` and pass p.text / p.reasoning as callbacks."""
+    def __init__(self, show_reasoning: bool = False):
+        self.show_reasoning = show_reasoning
+        self.text_chars = 0
+        self.reasoning_shown = False
+        self._started = False
+        self._mode = None
+        self._status = console.status(_Elapsed(), spinner="dots")
+
+    def __enter__(self):
+        self._status.start()
+        return self
+
+    def _begin(self, mode):
+        if not self._started:
+            self._status.stop()
+            self._started = True
+        if self._mode is not None and self._mode != mode:
+            console.print()                      # new line when switching between reasoning and answer
+        self._mode = mode
+
+    def text(self, piece: str) -> None:
+        piece = strip_controls(piece)
+        if not piece:
+            return
+        self._begin("text")
+        self.text_chars += len(piece)
+        console.print(piece, end="", markup=False, highlight=False, soft_wrap=True)
+
+    def reasoning(self, piece: str) -> None:
+        piece = strip_controls(piece)
+        if not (self.show_reasoning and piece):
+            return
+        self._begin("reasoning")
+        self.reasoning_shown = True
+        console.print(piece, end="", style="dim italic", markup=False, highlight=False, soft_wrap=True)
+
+    def __exit__(self, *exc):
+        self._status.stop()
+        if self._mode is not None:
+            console.print()                      # finish the last line
+        _STREAM["last_chars"] = self.text_chars
+        return False
+
 def reasoning(text: str) -> None:
     console.print(f"[dim italic]💭 {clean(text.strip())}[/dim italic]")
 

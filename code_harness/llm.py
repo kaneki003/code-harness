@@ -56,3 +56,51 @@ def chat_completion(purpose: str, **request: Any):
         raise
     finally:
         account(purpose, model, started_at, getattr(response, "usage", None), error)
+
+
+def _status(error):
+    return getattr(error, "status_code", None)
+
+def _is_real_problem(error) -> bool:
+    """Errors a plain request would hit too: do not hide them behind a fallback."""
+    import openai
+    if isinstance(error, openai.APIConnectionError):
+        return True
+    return isinstance(error, openai.APIStatusError) and _status(error) not in (400, 422, 501)
+
+def _open_stream(request):
+    client = config.client
+    try:
+        return client.chat.completions.create(**request, stream=True, stream_options={"include_usage": True})
+    except Exception as error:
+        if _status(error) not in (400, 422):
+            raise
+        return client.chat.completions.create(**request, stream=True)   # provider dislikes stream_options
+
+def stream_completion(purpose: str, on_text=None, on_reasoning=None, **request: Any):
+    """Like chat_completion, but calls on_text / on_reasoning as pieces arrive."""
+    from code_harness.streaming import assemble
+
+    model = request.get("model", config.MODEL)
+    started_at = time.perf_counter()
+    shown = {"any": False, "first": None}
+
+    def watch(callback):
+        def inner(piece):
+            shown["any"] = True
+            if shown["first"] is None:
+                shown["first"] = time.perf_counter() - started_at
+            if callback:
+                callback(piece)
+        return inner
+
+    try:
+        response = assemble(_open_stream(request), watch(on_text), watch(on_reasoning))
+    except Exception as error:
+        if shown["any"] or _is_real_problem(error):
+            account(purpose, model, started_at, None, f"{type(error).__name__}: {error}", streamed=True)
+            raise
+        return chat_completion(purpose, **request)      # streaming not usable here: normal request
+    account(purpose, model, started_at, response.usage, None,
+            streamed=True, first_piece_seconds=shown["first"])
+    return response
