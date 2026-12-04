@@ -8,6 +8,7 @@ def harness(tmp_path, monkeypatch):
     ws = tmp_path / "ws"; ws.mkdir()
     monkeypatch.setenv("HARNESS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HARNESS_AUTO_APPROVE", "1")
+    monkeypatch.setenv("HARNESS_STREAM", "0")
     for name in [m for m in sys.modules if m == "code_harness" or m.startswith("code_harness.")]:
         del sys.modules[name]
     from code_harness import settings

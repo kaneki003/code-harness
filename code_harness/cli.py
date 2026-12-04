@@ -72,6 +72,7 @@ def main(argv=None) -> None:
     p.add_argument("--base-url", help="override the saved provider URL")
     p.add_argument("--setup", action="store_true", help="re-run first-time setup")
     p.add_argument("--version", action="version", version=f"harness {__version__}")
+    p.add_argument("--no-stream", action="store_true", help="print the answer only when it is complete")
     p.add_argument("--memory", action="store_true", help="remember things between sessions (costs extra model calls)")
     args = p.parse_args(argv)
 
@@ -99,6 +100,8 @@ def main(argv=None) -> None:
     settings.apply_env(workspace, cfg)          # must come BEFORE the import below
     if args.memory:
         os.environ["HARNESS_MEMORY"] = "1"
+    if args.no_stream:
+        os.environ["HARNESS_STREAM"] = "0"
     from code_harness.main import run_interactive
     try:
         run_interactive()

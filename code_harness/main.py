@@ -10,7 +10,8 @@ from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
 from code_harness.memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 from code_harness.concurrency.dispatch import dispatch_tool_call
-from code_harness.llm import chat_completion
+from code_harness.llm import chat_completion, stream_completion
+from code_harness.streaming import stream_enabled
 from code_harness.tracing import begin_run, end_run, log_event
 from code_harness import ui
 from code_harness.reasoning import REASONING_FIELDS, extract_reasoning, thinking_enabled
@@ -98,6 +99,7 @@ rounds_since_todo = 0
 
 def agent_loop(messages: list):
     started_at = time.perf_counter()
+    ui.reset_stream_state()
     turns = 0
     reason = "completed"
     begin_run()
@@ -127,16 +129,29 @@ def agent_loop(messages: list):
                 )
 
             turns += 1
-            with ui.thinking():
-                response = chat_completion(
-                    "main_agent",
-                    model=config.MODEL,
-                    messages=messages,
-                    tools=TOOLS
-                )
+            reasoning_shown = False
+            if stream_enabled():
+                with ui.StreamPrinter(thinking_enabled()) as printer:
+                    response = stream_completion(
+                        "main_agent",
+                        on_text=printer.text,
+                        on_reasoning=printer.reasoning,
+                        model=config.MODEL,
+                        messages=messages,
+                        tools=TOOLS,
+                    )
+                reasoning_shown = printer.reasoning_shown
+            else:
+                with ui.thinking():
+                    response = chat_completion(
+                        "main_agent",
+                        model=config.MODEL,
+                        messages=messages,
+                        tools=TOOLS
+                    )
             response = response.choices[0].message
             reasoning = extract_reasoning(response)
-            if reasoning and thinking_enabled():
+            if reasoning and thinking_enabled() and not reasoning_shown:
                 ui.reasoning(reasoning)
             saved = response.model_dump(exclude_none=True)
             for field in REASONING_FIELDS:
@@ -190,6 +205,7 @@ HELP = """Commands:
   /model [NAME]    show the model, or switch to NAME (saved)
   /config          show model, provider URL, masked key, workspace
   /key             change the API key (hidden prompt)
+  /stream on|off   show the answer as it is written (default on)
   /thinking        on|off show the model's reasoning when the provider sends it
   /memory          list saved memories   (/memory clear  deletes them)
   /clear, /new     forget this conversation
@@ -243,6 +259,12 @@ def _handle_slash(command, history):
             shutil.rmtree(mem, ignore_errors=True)
         else:
             ui.console.print(ui.clean("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)"))
+    elif name == "/stream":
+        if len(parts) == 2 and parts[1] in ("on", "off"):
+            os.environ["HARNESS_STREAM"] = "1" if parts[1] == "on" else "0"
+            ui.info(f"Streaming {parts[1]}.")
+        else:
+            ui.error("Usage: /stream on|off")
     elif name == "/thinking":
         if len(parts) == 2 and parts[1] in ("on", "off"):
             os.environ["HARNESS_THINKING"] = "1" if parts[1] == "on" else "0"
@@ -306,6 +328,7 @@ def run_interactive():
             del history[keep:]
             ui.error(friendly_error(e))
             continue
-        ui.answer(history[-1].get("content", ""))
+        if ui.last_stream_chars() == 0:
+                    ui.answer(history[-1].get("content", ""))
         total = llm.SESSION_TOKENS["total"]
         ui.info(ui.format_footer(time.perf_counter() - started, total - tokens_before, total))
