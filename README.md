@@ -2,20 +2,9 @@
 
 **A coding agent for your terminal that you can read and understand in an afternoon.**
 
-Point it at a folder and tell it what you want. It reads, edits and runs code for you, with shell commands in a sandbox, every file change shown as a diff first, and any OpenAI-compatible model behind it. About 3,300 lines of Python, no agent framework.
+Point it at a folder and tell it what you want. It reads, edits and runs code for you, with shell commands in a sandbox, every file change shown as a diff first, and any OpenAI-compatible model behind it.
 
-<!-- TODO(owner): record a 30 s demo (asciinema or VHS), save it as docs/demo.gif, then replace this comment with: ![demo](docs/demo.gif) -->
-
-```text
-$ cd my-project && harness            # illustrative session
-harness> add input validation to signup.py and run the tests
-
-▸ read   signup.py
-▸ edit   signup.py                ← diff shown, you press y / n / a
-▸ bash   pytest -q                ← runs inside the sandbox
-All 12 tests pass. I added email and password checks to `validate_signup`.
-took 14.2s · tokens 6,031 (session 6,031)
-```
+![Code Harness terminal demo showing task planning, diff approval, and sub-agent delegation](docs/demo.gif)
 
 ---
 
