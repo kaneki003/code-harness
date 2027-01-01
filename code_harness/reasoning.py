@@ -5,6 +5,21 @@ import re
 _THOUGHT = re.compile(r"^\s*<(think|thinking|reasoning)>.*?(?:</\1>|\Z)\s*", re.I | re.S)
 
 
+def has_reasoning(message) -> bool:
+    """Detect reasoning even when the provider omits the token breakdown."""
+    fields = ("reasoning_content", "reasoning", "reasoning_details", "thinking", "has_reasoning_details")
+    if any(getattr(message, field, None) for field in fields):
+        return True
+    content = getattr(message, "content", None)
+    if isinstance(content, list):
+        return any(
+            (part.get("type") if isinstance(part, dict) else getattr(part, "type", None))
+            in ("thinking", "reasoning", "redacted_thinking")
+            for part in content
+        )
+    return isinstance(content, str) and bool(_THOUGHT.match(content))
+
+
 def answer_text(content) -> str:
     """Remove reasoning blocks and leading thought tags, leaving examples in prose alone."""
     if isinstance(content, list):

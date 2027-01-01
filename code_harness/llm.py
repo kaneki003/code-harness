@@ -2,19 +2,50 @@ import time
 from typing import Any
 
 from code_harness import config
+from code_harness.reasoning import has_reasoning
 from code_harness.tracing import log_event, record_model_usage
 
 
 SESSION_TOKENS = {"total": 0}
 
 
+def _usage_field(usage, name):
+    return usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
+
+
+def _token_count(usage, name):
+    value = _usage_field(usage, name)
+    return value if isinstance(value, int) and value >= 0 else None
+
+
 def _usage_numbers(usage):
-    input_tokens = getattr(usage, "prompt_tokens", None)
-    output_tokens = getattr(usage, "completion_tokens", None)
-    total_tokens = getattr(usage, "total_tokens", None)
+    input_tokens = _token_count(usage, "prompt_tokens")
+    output_tokens = _token_count(usage, "completion_tokens")
+    total_tokens = _token_count(usage, "total_tokens")
     if total_tokens is None and input_tokens is not None and output_tokens is not None:
         total_tokens = input_tokens + output_tokens
     return input_tokens, output_tokens, total_tokens
+
+
+def context_tokens(response):
+    """Count the tokens from this call that carry over to the next prompt."""
+    usage = getattr(response, "usage", None)
+    prompt, _, total = _usage_numbers(usage)
+    if total is None:
+        return prompt
+
+    details = _usage_field(usage, "completion_tokens_details")
+    reasoning = _token_count(details, "reasoning_tokens")
+    if reasoning is None:
+        reasoning = _token_count(usage, "reasoning_tokens")
+    if reasoning is not None:
+        return max(prompt or 0, total - reasoning)
+
+    # Without a breakdown, wait for the next prompt to count the visible answer.
+    choices = getattr(response, "choices", None)
+    if choices and has_reasoning(getattr(choices[0], "message", None)):
+        return prompt
+    return total
 
 
 def account(purpose: str, model, started_at: float, usage, error=None, **extra) -> None:
@@ -55,11 +86,22 @@ def chat_completion(purpose: str, **request: Any):
         error = f"{type(caught).__name__}: {caught}"
         raise
     finally:
-        account(purpose, model, started_at, getattr(response, "usage", None), error)
+        account(purpose, model, started_at, getattr(response, "usage", None), error,
+                context_tokens=context_tokens(response))
 
 
 def _status(error):
     return getattr(error, "status_code", None)
+
+
+def is_context_error(error):
+    if getattr(error, "code", None) == "context_length_exceeded":
+        return True
+    if _status(error) not in (400, 422):
+        return False
+    message = str(error).lower()
+    return "maximum context length" in message or "context_length_exceeded" in message
+
 
 def _is_real_problem(error) -> bool:
     """Errors a plain request would hit too: do not hide them behind a fallback."""
@@ -73,7 +115,7 @@ def _open_stream(request):
     try:
         return client.chat.completions.create(**request, stream=True, stream_options={"include_usage": True})
     except Exception as error:
-        if _status(error) not in (400, 422):
+        if is_context_error(error) or _status(error) not in (400, 422):
             raise
         return client.chat.completions.create(**request, stream=True)   # provider dislikes stream_options
 
@@ -97,10 +139,10 @@ def stream_completion(purpose: str, on_text=None, on_reasoning=None, **request: 
     try:
         response = assemble(_open_stream(request), watch(on_text), watch(on_reasoning))
     except Exception as error:
-        if shown["any"] or _is_real_problem(error):
+        if shown["any"] or is_context_error(error) or _is_real_problem(error):
             account(purpose, model, started_at, None, f"{type(error).__name__}: {error}", streamed=True)
             raise
         return chat_completion(purpose, **request)      # streaming not usable here: normal request
-    account(purpose, model, started_at, response.usage, None,
+    account(purpose, model, started_at, response.usage, context_tokens=context_tokens(response),
             streamed=True, first_piece_seconds=shown["first"])
     return response

@@ -5,26 +5,21 @@ import copy
 from pathlib import Path
 from code_harness import config
 from openai import APIError
-from code_harness.llm import chat_completion
+from code_harness.context_management.tokenizer import count_tokens, split_text, truncate_text
+from code_harness.llm import chat_completion, context_tokens
 from code_harness.reasoning import answer_text
+from code_harness.tracing import log_event
 
 TRANSCRIPT_DIR = Path(os.getenv("HARNESS_TRANSCRIPT_DIR", "transcripts"))
-COMPACTION_BUDGET = 25_000
-SUMMARY_CHUNK_CHARS = 40_000
-MAX_SUMMARY_CHARS = 4_000
+CONTEXT_LIMIT = 256_000
+COMPACTION_THRESHOLD = int(CONTEXT_LIMIT * 0.90)
+COMPACTION_BUDGET = int(CONTEXT_LIMIT * 0.30)
+SUMMARY_CHUNK_TOKENS = CONTEXT_LIMIT // 2
+MAX_SUMMARY_TOKENS = 4_000
 
 
 def _bound_summary(summary):
-    max_chars = min(MAX_SUMMARY_CHARS, max(1, SUMMARY_CHUNK_CHARS // 5))
-    if len(summary) <= max_chars:
-        return summary
-    marker = "\n...[summary shortened]...\n"
-    available = max(0, max_chars - len(marker))
-    start_size = (available + 1) // 2
-    end_size = available // 2
-    if not end_size:
-        return summary[:max_chars]
-    return summary[:start_size] + marker + summary[-end_size:]
+    return truncate_text(summary, MAX_SUMMARY_TOKENS, "\n...[summary shortened]...\n")
 
 
 def _summarize_chunk(messages):
@@ -36,61 +31,51 @@ def _summarize_chunk(messages):
         "history_summary",
         model=config.MODEL,
         messages=[{"role": "user", "content": prompt}],
-        max_tokens=2000
+        max_tokens=MAX_SUMMARY_TOKENS
     )
     summary = answer_text(response.choices[0].message.content).strip() or "(empty summary)"
     return _bound_summary(summary)
 
 
-def _message_chunks(messages, max_chars=SUMMARY_CHUNK_CHARS):
+def _split_message(message, max_tokens):
+    content = message.get("content")
+    metadata = {key: value for key, value in message.items() if key != "content"}
+    if not isinstance(content, str) or _message_size(metadata) > max_tokens // 2:
+        content = json.dumps(message, default=str, ensure_ascii=False)
+        metadata = {"role": "context_fragment"}
+
+    # Leave space for the part label and recheck after JSON escaping.
+    part_size = max_tokens - _message_size([{**metadata, "content": ""}]) - 20
+    while part_size > 0:
+        parts = list(split_text(content, part_size))
+        chunks = [
+            [{**metadata, "content": f"[part {index}/{len(parts)} of oversized message]\n{part}"}]
+            for index, part in enumerate(parts, start=1)
+        ]
+        if all(_message_size(chunk) <= max_tokens for chunk in chunks):
+            return chunks
+        part_size //= 2
+    raise ValueError("Summary token budget is too small for a message fragment")
+
+
+def _message_chunks(messages, max_tokens=SUMMARY_CHUNK_TOKENS):
     chunks = []
     current = []
-    current_size = 2
-
-    def flush():
-        nonlocal current, current_size
-        if current:
+    current_size = 0
+    for message in messages:
+        size = _message_size([message])
+        if current and current_size + size > max_tokens:
             chunks.append(current)
             current = []
-            current_size = 2
-
-    for message in messages:
-        serialized = json.dumps(message, default=str, ensure_ascii=False)
-        if len(serialized) + 2 <= max_chars:
-            if current and current_size + len(serialized) + 1 > max_chars:
-                flush()
-            current.append(message)
-            current_size += len(serialized) + 1
-            continue
-
-        flush()
-        content = message.get("content")
-        metadata = {key: value for key, value in message.items() if key != "content"}
-        overhead = len(json.dumps(metadata, default=str, ensure_ascii=False)) + 100
-        if isinstance(content, str) and overhead < max_chars:
-            part_size = max(1, max_chars - overhead)
-            parts = [
-                content[offset:offset + part_size]
-                for offset in range(0, len(content), part_size)
-            ]
-            for index, part in enumerate(parts, start=1):
-                chunks.append([{
-                    **metadata,
-                    "content": f"[part {index}/{len(parts)} of oversized message]\n{part}",
-                }])
+            current_size = 0
+        if size > max_tokens:
+            chunks.extend(_split_message(message, max_tokens))
         else:
-            part_size = max(1, max_chars - 100)
-            parts = [
-                serialized[offset:offset + part_size]
-                for offset in range(0, len(serialized), part_size)
-            ]
-            for index, part in enumerate(parts, start=1):
-                chunks.append([{
-                    "role": "context_fragment",
-                    "content": f"[part {index}/{len(parts)} of oversized message]\n{part}",
-                }])
+            current.append(message)
+            current_size += size
 
-    flush()
+    if current:
+        chunks.append(current)
     return chunks
 
 
@@ -101,7 +86,7 @@ def summarize_history(messages):
             return "(empty summary)"
 
         summaries = [
-            _bound_summary(_summarize_chunk(chunk))
+            _summarize_chunk(chunk)
             for chunk in chunks
         ]
         while len(summaries) > 1:
@@ -113,7 +98,7 @@ def summarize_history(messages):
             if len(chunks) >= len(summaries):
                 return _bound_summary("\n".join(summaries))
             summaries = [
-                _bound_summary(_summarize_chunk(chunk))
+                _summarize_chunk(chunk)
                 for chunk in chunks
             ]
         return summaries[0]
@@ -210,47 +195,34 @@ def _is_internal_user_message(message):
 
 
 def _message_size(message):
-    return len(json.dumps(message, default=str, ensure_ascii=False))
+    return count_tokens(json.dumps(message, default=str, ensure_ascii=False))
 
 
-def _truncate_text(text, max_chars):
-    if len(text) <= max_chars:
-        return text
-    if max_chars <= 0:
-        return ""
-    marker = "\n...[truncated in compacted history]...\n"
-    available = max_chars - len(marker)
-    if available <= 0:
-        return text[:max_chars]
-    start_size = (available + 1) // 2
-    end_size = available // 2
-    if not end_size:
-        return text[:max_chars]
-    return text[:start_size] + marker + text[-end_size:]
+def _truncate_text(text, max_tokens):
+    return truncate_text(text, max_tokens, "\n...[truncated in compacted history]...\n")
 
 
-def _truncate_json_strings(value, max_chars):
+def _truncate_json_strings(value, max_tokens):
     if isinstance(value, str):
-        if len(value) <= 256:
-            return value
-        return _truncate_text(value, max(256, max_chars))
+        return _truncate_text(value, max(256, max_tokens))
     if isinstance(value, list):
-        return [_truncate_json_strings(item, max_chars) for item in value]
+        return [_truncate_json_strings(item, max_tokens) for item in value]
     if isinstance(value, dict):
         return {
-            key: _truncate_json_strings(item, max_chars)
+            key: _truncate_json_strings(item, max_tokens)
             for key, item in value.items()
         }
     return value
 
 
-def _max_string_length(value):
+def _max_string_tokens(value):
     if isinstance(value, str):
-        return len(value) if len(value) > 256 else 0
+        size = count_tokens(value)
+        return size if size > 256 else 0
     if isinstance(value, (list, tuple)):
-        return max((_max_string_length(item) for item in value), default=0)
+        return max((_max_string_tokens(item) for item in value), default=0)
     if isinstance(value, dict):
-        return max((_max_string_length(item) for item in value.values()), default=0)
+        return max((_max_string_tokens(item) for item in value.values()), default=0)
     return 0
 
 
@@ -269,11 +241,11 @@ def _compact_tool_pair(message, call_id, result, budget):
         arguments = None
 
     original_result = str(compacted_result.get("content", ""))
-    result_limit = min(len(original_result), max(256, budget // 2))
+    result_limit = min(count_tokens(original_result), max(256, budget // 2))
     argument_limit = (
-        _max_string_length(arguments)
+        _max_string_tokens(arguments)
         if arguments is not None
-        else len(arguments_text)
+        else count_tokens(arguments_text)
     )
     force_empty_arguments = False
 
@@ -291,22 +263,41 @@ def _compact_tool_pair(message, call_id, result, budget):
         compacted_result["content"] = _truncate_text(original_result, result_limit)
 
     apply_limits()
-    while _message_size(request) + _message_size(compacted_result) > budget:
+    while True:
         excess = _message_size(request) + _message_size(compacted_result) - budget
-        current_arguments = function.get("arguments", "")
+        if excess <= 0:
+            break
         if argument_limit:
-            argument_limit = max(0, argument_limit - max(1, excess))
+            argument_limit = max(0, argument_limit - excess)
         elif arguments is not None and not force_empty_arguments:
             force_empty_arguments = True
-        elif len(current_arguments) and arguments is None:
-            argument_limit = max(0, len(current_arguments) - max(1, excess))
         elif compacted_result.get("content"):
-            result_limit = max(0, result_limit - max(1, excess))
+            result_limit = max(0, result_limit - excess)
         else:
             break
         apply_limits()
 
     return call, compacted_result
+
+
+def compact_context(messages: list, response=None) -> int | None:
+    """Return the current context count. After compaction it needs a fresh API call."""
+    tokens = None
+    if response is not None:
+        tokens = context_tokens(response)
+        if tokens is None or tokens < COMPACTION_THRESHOLD:
+            return tokens
+
+    before = len(messages)
+    messages[:] = [messages[0], *compact_history(messages)]
+    log_event(
+        "compaction",
+        reason="provider_limit" if response is None else "token_limit",
+        context_tokens=tokens,
+        token_limit=COMPACTION_THRESHOLD,
+        messages_before=before,
+        messages_after=len(messages),
+    )
 
 
 def compact_history(messages, budget=COMPACTION_BUDGET):

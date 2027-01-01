@@ -1,4 +1,3 @@
-import json
 import time
 from code_harness import config
 from code_harness.config import WORKSPACE_DIR
@@ -7,12 +6,12 @@ from code_harness.tools.tool_registry import TOOLS
 from code_harness.hooks.hooks_registry import register_default_hooks, trigger_hook
 from code_harness.skills.skills_registry import build_skill_catalog
 from code_harness.context_management.pre_processing import pre_processing
-from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
+from code_harness.context_management.summary_history import CONTEXT_LIMIT, compact_context
 from code_harness.memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
 from code_harness.concurrency.dispatch import dispatch_tool_call
-from code_harness.llm import chat_completion, stream_completion
+from code_harness.llm import chat_completion, is_context_error, stream_completion
 from code_harness.streaming import stream_enabled
-from code_harness.tracing import begin_run, end_run, log_event
+from code_harness.tracing import begin_run, end_run
 from code_harness import ui
 from code_harness.reasoning import assistant_history, extract_reasoning, thinking_enabled
 from code_harness.concurrency.background_task import (
@@ -35,7 +34,6 @@ SYSTEM_MESSAGE = ""
 SYSTEM_PROMPT_LIMIT = 12_000
 SKILL_CATALOG_LIMIT = 3_000
 MEMORY_CATALOG_LIMIT = 4_000
-SUMMARY_RESERVE = 9_000
 
 
 def _cap_prompt_text(text, limit):
@@ -45,19 +43,6 @@ def _cap_prompt_text(text, limit):
     marker = "\n[Section shortened to fit the context budget.]"
     return text[:max(0, limit - len(marker))] + marker
 
-
-def _request_size(messages):
-    return len(json.dumps(
-        {"messages": messages, "tools": TOOLS},
-        default=str,
-        ensure_ascii=False,
-    ))
-
-
-def _history_budget(system_message):
-    system = {"role": "system", "content": system_message}
-    remaining = CONTEXT_LIMIT - _request_size([system]) - SUMMARY_RESERVE
-    return max(0, min(COMPACTION_BUDGET, remaining))
 
 def memory_enabled() -> bool:
     import os
@@ -94,8 +79,29 @@ def build_system(messages):
     """)
     return _cap_prompt_text(prompt, SYSTEM_PROMPT_LIMIT)
 
-CONTEXT_LIMIT = 50_000
-rounds_since_todo = 0
+
+def _main_completion(messages):
+    if stream_enabled():
+        with ui.StreamPrinter(thinking_enabled()) as printer:
+            response = stream_completion(
+                "main_agent",
+                on_text=printer.text,
+                on_reasoning=printer.reasoning,
+                model=config.MODEL,
+                messages=messages,
+                tools=TOOLS,
+            )
+        return response, printer.reasoning_shown
+
+    with ui.thinking():
+        response = chat_completion(
+            "main_agent",
+            model=config.MODEL,
+            messages=messages,
+            tools=TOOLS,
+        )
+    return response, False
+
 
 def agent_loop(messages: list):
     started_at = time.perf_counter()
@@ -112,43 +118,16 @@ def agent_loop(messages: list):
             messages.insert(0, system)
         while True:
             pre_processing(messages)
-            size_before = _request_size(messages)
-            if size_before > CONTEXT_LIMIT:
-                compacted_history = compact_history(
-                    messages,
-                    budget=_history_budget(SYSTEM_MESSAGE),
-                )
-                messages[:] = [
-                    {"role": "system", "content": SYSTEM_MESSAGE},
-                    *compacted_history,
-                ]
-                log_event(
-                    "compaction",
-                    size_before=size_before,
-                    size_after=_request_size(messages),
-                )
-
             turns += 1
-            reasoning_shown = False
-            if stream_enabled():
-                with ui.StreamPrinter(thinking_enabled()) as printer:
-                    response = stream_completion(
-                        "main_agent",
-                        on_text=printer.text,
-                        on_reasoning=printer.reasoning,
-                        model=config.MODEL,
-                        messages=messages,
-                        tools=TOOLS,
-                    )
-                reasoning_shown = printer.reasoning_shown
-            else:
-                with ui.thinking():
-                    response = chat_completion(
-                        "main_agent",
-                        model=config.MODEL,
-                        messages=messages,
-                        tools=TOOLS
-                    )
+            try:
+                response, reasoning_shown = _main_completion(messages)
+            except Exception as error:
+                if not is_context_error(error) or len(messages) <= 2:
+                    raise
+                compact_context(messages)
+                response, reasoning_shown = _main_completion(messages)
+
+            context = compact_context(messages, response)
             response = response.choices[0].message
             reasoning = extract_reasoning(response)
             if reasoning and thinking_enabled() and not reasoning_shown:
@@ -164,7 +143,7 @@ def agent_loop(messages: list):
                 if memory_enabled():
                     extract_new_memories(messages)
                     consolidate_memories(messages)
-                return
+                return context
 
             for tool_call in response.tool_calls:
                 output = dispatch_tool_call(tool_call)
@@ -203,6 +182,8 @@ HELP = """Commands:
   /config          show model, provider URL, masked key, workspace
   /key             change the API key (hidden prompt)
   /stream on|off   show the answer as it is written (default on)
+  /usage [on|off]  toggle prompt and session token totals (default on)
+  /context [on|off] toggle context window usage (default on)
   /thinking        on|off show the model's reasoning when the provider sends it
   /memory          list saved memories   (/memory clear  deletes them)
   /clear, /new     forget this conversation
@@ -216,7 +197,7 @@ def _handle_slash(command, history):
     parts = command.split()
     name = parts[0]
     if name == "/help":
-        ui.console.print(HELP)
+        ui.console.print(HELP, markup=False)
     elif name == "/model":
         if len(parts) > 1:
             os.environ["HARNESS_MODEL"] = parts[1]
@@ -262,6 +243,17 @@ def _handle_slash(command, history):
             ui.info(f"Streaming {parts[1]}.")
         else:
             ui.error("Usage: /stream on|off")
+    elif name in ("/usage", "/context"):
+        setting = "HARNESS_USAGE" if name == "/usage" else "HARNESS_CONTEXT"
+        if len(parts) == 1:
+            enabled = os.getenv(setting, "1") == "0"
+        elif len(parts) == 2 and parts[1] in ("on", "off"):
+            enabled = parts[1] == "on"
+        else:
+            ui.error(f"Usage: {name} [on|off]")
+            return
+        os.environ[setting] = "1" if enabled else "0"
+        ui.info(f"{name[1:].capitalize()} display {'on' if enabled else 'off'}.")
     elif name == "/thinking":
         if len(parts) == 2 and parts[1] in ("on", "off"):
             os.environ["HARNESS_THINKING"] = "1" if parts[1] == "on" else "0"
@@ -310,22 +302,24 @@ def run_interactive():
                 break
             _handle_slash(query, history)
             continue
-        keep = len(history)
+        previous = history.copy()
         started = time.perf_counter()
         tokens_before = llm.SESSION_TOKENS["total"]
         trigger_hook("UserPromptSubmit", query)
         history.append({"role": "user", "content": query})
         try:
-            agent_loop(history)
+            context = agent_loop(history)
         except KeyboardInterrupt:
-            del history[keep:]          # drop the half-finished turn so history stays valid
+            history[:] = previous  # compaction can replace earlier messages too
             ui.info("Interrupted. That request was discarded.")
             continue
         except Exception as e:
-            del history[keep:]
+            history[:] = previous
             ui.error(friendly_error(e))
             continue
         if ui.last_stream_chars() == 0:
-                    ui.answer(history[-1].get("content", ""))
+            ui.answer(history[-1].get("content", ""))
         total = llm.SESSION_TOKENS["total"]
-        ui.info(ui.format_footer(time.perf_counter() - started, total - tokens_before, total))
+        ui.info(ui.format_footer(
+            time.perf_counter() - started, total - tokens_before, total, context, CONTEXT_LIMIT
+        ))

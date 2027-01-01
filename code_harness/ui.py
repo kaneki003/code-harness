@@ -1,6 +1,7 @@
 """All terminal output/input helpers (rich + prompt_toolkit)."""
 import difflib
 import json
+import os
 import re
 
 from rich.console import Console
@@ -123,9 +124,25 @@ def confirm(reason: str, tool_name: str, args: dict) -> bool:
     except (EOFError, KeyboardInterrupt):
         return False
 
-def format_footer(seconds: float, request_tokens: int, session_tokens: int) -> str:
-    tokens = f"tokens {request_tokens:,}" if request_tokens else "tokens: unavailable"
-    return f"took {seconds:.1f}s · {tokens} (session {session_tokens:,})"
+def usage_enabled() -> bool:
+    return os.getenv("HARNESS_USAGE", "1") != "0"
+
+def context_enabled() -> bool:
+    return os.getenv("HARNESS_CONTEXT", "1") != "0"
+
+def format_footer(seconds: float, request_tokens: int, session_tokens: int,
+                  context_tokens: int | None, context_limit: int) -> str:
+    parts = [f"took {seconds:.1f}s"]
+    if context_enabled():
+        if context_tokens is None:
+            parts.append("context unavailable")
+        else:
+            parts.append(f"context {context_tokens:,}/{context_limit:,} ({context_tokens / context_limit:.1%})")
+    if usage_enabled():
+        usage = f"{request_tokens:,}" if request_tokens else "unavailable"
+        session = f"{session_tokens:,}" if session_tokens else "unavailable"
+        parts.extend([f"usage {usage}", f"session {session}"])
+    return " · ".join(parts)
 
 def confirm_change(path: str, old: str, new: str) -> str:
     """Show the diff and return "y", "n" or "a" (always, for this session)."""

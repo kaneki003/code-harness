@@ -1,19 +1,14 @@
-import json
-
 from code_harness import config
 from code_harness.config import WORKSPACE_DIR
 from code_harness.concurrency.dispatch import dispatch_tool_call
 from code_harness.context_management.pre_processing import pre_processing
-from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
+from code_harness.context_management.summary_history import compact_context
 from code_harness.hooks.hooks_registry import trigger_hook
-from code_harness.llm import chat_completion
+from code_harness.llm import chat_completion, is_context_error
 from code_harness.reasoning import assistant_history
 from code_harness.skills.skills_registry import build_skill_catalog
-from code_harness.tracing import log_event
 
 SUB_SKILL_CATALOG = build_skill_catalog()
-SUBAGENT_CONTEXT_LIMIT = 50_000
-SUMMARY_RESERVE = 9_000
 
 SYSTEM_MESSAGE = f"""
 You are a coding subagent operating in: {WORKSPACE_DIR}.
@@ -132,22 +127,13 @@ SUB_TOOL_NAMES = frozenset(
 )
 
 
-def _request_size(messages):
-    return len(json.dumps(
-        {"messages": messages, "tools": SUB_TOOLS},
-        default=str,
-        ensure_ascii=False,
-    ))
-
-
-def _history_budget():
-    system = {"role": "system", "content": SYSTEM_MESSAGE}
-    remaining = (
-        SUBAGENT_CONTEXT_LIMIT
-        - _request_size([system])
-        - SUMMARY_RESERVE
+def _subagent_completion(messages):
+    return chat_completion(
+        "subagent",
+        model=config.MODEL,
+        messages=messages,
+        tools=SUB_TOOLS,
     )
-    return max(0, min(COMPACTION_BUDGET, remaining))
 
 
 def spawn_subagent(description: str):
@@ -160,28 +146,15 @@ def spawn_subagent(description: str):
 
     for _ in range(30):
         pre_processing(messages)
-        size_before = _request_size(messages)
-        if size_before > SUBAGENT_CONTEXT_LIMIT:
-            compacted_history = compact_history(
-                messages,
-                budget=_history_budget(),
-            )
-            messages[:] = [
-                {"role": "system", "content": SYSTEM_MESSAGE},
-                *compacted_history,
-            ]
-            log_event(
-                "compaction",
-                size_before=size_before,
-                size_after=_request_size(messages),
-            )
+        try:
+            response = _subagent_completion(messages)
+        except Exception as error:
+            if not is_context_error(error) or len(messages) <= 2:
+                raise
+            compact_context(messages)
+            response = _subagent_completion(messages)
 
-        response = chat_completion(
-            "subagent",
-            model=config.MODEL,
-            messages=messages,
-            tools=SUB_TOOLS
-        )
+        compact_context(messages, response)
         response = response.choices[0].message
         saved = assistant_history(response)
         messages.append(saved)

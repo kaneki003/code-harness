@@ -69,11 +69,15 @@ Then type a request in plain English. `/help` lists commands. `Ctrl+D` quits.
 | `/config` | show model, provider URL, masked key, workspace, memory state |
 | `/key` | change the API key (hidden prompt, saved) |
 | `/stream on\|off` | show the answer as it is written (default on) |
+| `/usage [on\|off]` | toggle prompt and session token totals (default on) |
+| `/context [on\|off]` | toggle context window usage and percentage (default on) |
 | `/thinking on\|off` | show the model's reasoning when the provider sends it |
 | `/memory` | list saved memories; `/memory clear` deletes them (asks first) |
 | `/exit` | quit |
 
 **Keys.** `Ctrl+C` stops the task that is running and discards that half-finished request. At the prompt, press `Ctrl+C` twice within two seconds to quit, or press `Ctrl+D`. (Terminals never pass `Cmd` shortcuts to programs, so there is no Cmd binding.)
+
+The footer shows **context** from the last main agent call, **usage** across all calls for the current prompt, and **session** usage since launch. After compaction the context count is unavailable until the next API response. Both toggles work independently. Turning both off leaves elapsed time visible. Accounting and compaction stay active.
 
 ### In your shell
 
@@ -103,6 +107,8 @@ Settings are resolved in this order, first match wins: **command-line flag, then
 | `HARNESS_HOME` | settings folder (default `~/.code-harness`) |
 | `HARNESS_MEMORY=1` | same as `--memory` |
 | `HARNESS_STREAM=0` | same as `--no-stream` |
+| `HARNESS_USAGE=0` | hide prompt and session token totals (same as `/usage off`) |
+| `HARNESS_CONTEXT=0` | hide context window usage (same as `/context off`) |
 | `HARNESS_THINKING=1` | show reasoning (same as `/thinking on`) |
 | `HARNESS_AUTO_APPROVE=1` | skip the diff and approval prompt for `write` / `edit` (for scripts and tests only) |
 | `HARNESS_ALLOW_NETWORK=1` | let sandboxed commands use the network (off by default) |
@@ -153,11 +159,11 @@ One loop: send the conversation to the model, run the tools it asks for, add the
 flowchart TD
     U[You type a request] --> H[Prompt hooks]
     H --> L[Agent loop]
-    L --> C{Context too big?}
-    C -- yes --> S[Compact history]
-    C -- no --> M
-    S --> M[Model call, streamed]
-    M --> D{Tool calls?}
+    L --> M[Model call, streamed]
+    M --> C{Reached 230,400 tokens?}
+    C -- yes --> S[Compact earlier history]
+    C -- no --> D{Tool calls?}
+    S --> D
     D -- no --> A[Answer, time and tokens]
     D -- yes --> P[Permission check<br/>diff + y/n for write and edit]
     P --> T[Dispatch tool]
@@ -187,7 +193,11 @@ flowchart TD
 | Skills | `skills/`, `tools/load_skill.py` |
 | Memory | `memory/` |
 
-**Context management.** The request is kept under about 50,000 characters. Tool outputs over 10,000 characters are written to a file and replaced by a preview plus its path (the agent can `read` the rest). When the history still grows too large it is summarised, always keeping the system prompt, the current task and the newest tool call with its result, so the conversation stays valid.
+**Context management.** Each agent compacts history when the latest API call reaches 230,400 tokens (90% of the 256,000-token window). It subtracts reported reasoning tokens from the total. If reasoning is present without a separate count, it uses the prompt count alone. If usage is missing, it skips the check. When the provider rejects a request for exceeding its context window, the agent compacts earlier history and retries once.
+
+For local estimates, every provider shares the same `tiktoken` encoding, `o200k_base`. The first use downloads and caches the encoding. Switching models reuses it. These estimates can differ from the provider's counts.
+
+Compaction budgets 76,800 tokens for recent history and summarises older messages in chunks of up to 128,000 tokens. It preserves the system prompt, the first and latest user requests and the newest tool call with its result. Summaries and tool previews each have a 4,000-token cap. The preview includes a path the agent can `read` to retrieve the full output.
 
 **Streaming.** Text appears as the provider sends it. Tool calls that arrive in fragments are reassembled before they run. If a provider rejects `stream_options` the request is retried without it; if streaming is unsupported it falls back to a normal request. Real errors (bad key, rate limit, no network) are shown, not hidden by the fallback. Streamed answers print as plain text; `/stream off` gives rendered Markdown.
 

@@ -16,6 +16,7 @@ def stream_enabled() -> bool:
 
 def assemble(chunks, on_text=None, on_reasoning=None):
     text, reasoning, calls, usage = [], [], {}, None
+    has_details = False
     for chunk in chunks:
         chunk_usage = getattr(chunk, "usage", None)
         if chunk_usage is not None:
@@ -27,6 +28,8 @@ def assemble(chunks, on_text=None, on_reasoning=None):
         if delta is None:
             continue
 
+        if getattr(delta, "reasoning_details", None) or getattr(delta, "thinking", None):
+            has_details = True
         thought = getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None)
         if isinstance(thought, str) and thought:
             reasoning.append(thought)
@@ -65,5 +68,6 @@ def assemble(chunks, on_text=None, on_reasoning=None):
         content="".join(text) or None,
         tool_calls=tool_calls or None,
         reasoning_content="".join(reasoning) or None,
+        has_reasoning_details=has_details,
     )
     return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
