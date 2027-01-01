@@ -14,7 +14,7 @@ from code_harness.llm import chat_completion, stream_completion
 from code_harness.streaming import stream_enabled
 from code_harness.tracing import begin_run, end_run, log_event
 from code_harness import ui
-from code_harness.reasoning import REASONING_FIELDS, extract_reasoning, thinking_enabled
+from code_harness.reasoning import assistant_history, extract_reasoning, thinking_enabled
 from code_harness.concurrency.background_task import (
     collect_background_results,
     has_background_tasks,
@@ -153,10 +153,7 @@ def agent_loop(messages: list):
             reasoning = extract_reasoning(response)
             if reasoning and thinking_enabled() and not reasoning_shown:
                 ui.reasoning(reasoning)
-            saved = response.model_dump(exclude_none=True)
-            for field in REASONING_FIELDS:
-                saved.pop(field, None)
-            messages.append(saved)
+            messages.append(assistant_history(response))
             if not response.tool_calls:
                 if has_background_tasks():
                     notifications = wait_for_background_tasks()

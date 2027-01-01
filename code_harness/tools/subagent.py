@@ -7,6 +7,7 @@ from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import COMPACTION_BUDGET, compact_history
 from code_harness.hooks.hooks_registry import trigger_hook
 from code_harness.llm import chat_completion
+from code_harness.reasoning import assistant_history
 from code_harness.skills.skills_registry import build_skill_catalog
 from code_harness.tracing import log_event
 
@@ -149,12 +150,6 @@ def _history_budget():
     return max(0, min(COMPACTION_BUDGET, remaining))
 
 
-def extract_text(content) -> str:
-    """Extract text from message content blocks."""
-    if not isinstance(content, list):
-        return str(content)
-    return "\n".join(getattr(b, "text", "") for b in content if getattr(b, "type", None) == "text")
-
 def spawn_subagent(description: str):
     """Spawn a subagent with fresh messages[], return summary only."""
     print(f"\n\033[35m[Subagent spawned]\033[0m")
@@ -188,10 +183,11 @@ def spawn_subagent(description: str):
             tools=SUB_TOOLS
         )
         response = response.choices[0].message
-        messages.append(response.model_dump(exclude_none=True))
+        saved = assistant_history(response)
+        messages.append(saved)
         if not response.tool_calls:
             trigger_hook("Stop", messages)
-            result = extract_text(response.content)
+            result = saved["content"]
             break
 
         for tool_call in response.tool_calls:

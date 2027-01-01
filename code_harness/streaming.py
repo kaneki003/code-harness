@@ -2,6 +2,13 @@
 import os
 from types import SimpleNamespace
 
+from code_harness.reasoning import assistant_history
+
+
+class _StreamMessage(SimpleNamespace):
+    def model_dump(self, exclude_none=True):
+        return assistant_history(self)
+
 
 def stream_enabled() -> bool:
     return os.getenv("HARNESS_STREAM", "1") != "0"
@@ -53,27 +60,10 @@ def assemble(chunks, on_text=None, on_reasoning=None):
         )
         for position, (_, slot) in enumerate(sorted(calls.items()))
     ]
-    content = "".join(text)
-    if not content and not tool_calls:
-        content = ""                                 # an empty answer is still a valid message
-
-    def model_dump(exclude_none=True):
-        dumped = {"role": "assistant"}
-        if content or not tool_calls:
-            dumped["content"] = content
-        if tool_calls:
-            dumped["tool_calls"] = [
-                {"id": c.id, "type": "function",
-                 "function": {"name": c.function.name, "arguments": c.function.arguments}}
-                for c in tool_calls
-            ]
-        return dumped
-
-    message = SimpleNamespace(
+    message = _StreamMessage(
         role="assistant",
-        content=content or None,
+        content="".join(text) or None,
         tool_calls=tool_calls or None,
         reasoning_content="".join(reasoning) or None,
-        model_dump=model_dump,
     )
     return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)

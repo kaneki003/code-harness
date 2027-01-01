@@ -6,6 +6,7 @@ from pathlib import Path
 from code_harness import config
 from openai import APIError
 from code_harness.llm import chat_completion
+from code_harness.reasoning import answer_text
 
 TRANSCRIPT_DIR = Path(os.getenv("HARNESS_TRANSCRIPT_DIR", "transcripts"))
 COMPACTION_BUDGET = 25_000
@@ -37,9 +38,7 @@ def _summarize_chunk(messages):
         messages=[{"role": "user", "content": prompt}],
         max_tokens=2000
     )
-    summary = (
-        response.choices[0].message.content or ""
-    ).strip() or "(empty summary)"
+    summary = answer_text(response.choices[0].message.content).strip() or "(empty summary)"
     return _bound_summary(summary)
 
 
