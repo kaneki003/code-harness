@@ -2,6 +2,8 @@ from .bash import run_bash
 from .edit import run_edit
 from .glob import run_glob
 from .read import run_read
+from .web_search import run_web_search
+from .web_fetch import run_web_fetch
 from .write import run_write
 from .todo import get_task, list_tasks, create_task, claim_task, complete_task
 from .subagent import spawn_subagent
@@ -14,6 +16,8 @@ TOOL_HANDLERS = {
     "read": run_read,
     "write": run_write,
     "glob": run_glob,
+    "web_search": run_web_search,
+    "web_fetch": run_web_fetch,
     "create_task": create_task,
     "get_task": get_task,
     "list_tasks": list_tasks,
@@ -131,6 +135,56 @@ TOOLS = [
                     },
                 },
                 "required": ["pattern"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": (
+                "Search the web. Each JSON result includes rank (1 is highest), title, URL and snippet. "
+                "Use web_fetch to read a full page."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "max_results": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10,
+                        "default": 5,
+                    },
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_fetch",
+            "description": (
+                "Fetch a public HTTP(S) URL and extract the page's readable text. "
+                "For large pages, use read on the saved full output."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string"},
+                    "run_in_background": {
+                        "type": "boolean",
+                        "description": "Run this tool in the background when true.",
+                    },
+                },
+                "required": ["url"],
                 "additionalProperties": False
             }
         }

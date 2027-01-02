@@ -49,6 +49,7 @@ Then type a request in plain English. `/help` lists commands. `Ctrl+D` quits.
 | **You approve changes** | Every `write` and `edit` shows a coloured diff and waits for `y` / `n` / `a` (always, this session). Risky shell commands ask too. |
 | **Live feedback** | A spinner with elapsed seconds, the answer streamed as it is written, optional reasoning display, and a footer with time taken and tokens used. |
 | **Bring your own model** | Change model, provider URL or key any time, from the shell or inside the chat. Works with OpenAI, OpenRouter, Together, Ollama, vLLM and anything else that speaks the OpenAI chat API. |
+| **Web access** | Ask the agent or a sub-agent to search the web or read a public page directly. Both tools are enabled by default. |
 | **Long sessions survive** | When the conversation grows too big it is compacted automatically, keeping the newest tool results and the current task. Large tool outputs are saved to a file and replaced by a preview. |
 | **Plans as a task graph** | Multi-step work is tracked as tasks with dependencies, claimed and completed one by one. |
 | **Sub-agents and background jobs** | Delegate a side question to a sub-agent with its own limited tool set, or run a slow command in the background and check on it later. |
@@ -111,7 +112,7 @@ Settings are resolved in this order, first match wins: **command-line flag, then
 | `HARNESS_CONTEXT=0` | hide context window usage (same as `/context off`) |
 | `HARNESS_THINKING=1` | show reasoning (same as `/thinking on`) |
 | `HARNESS_AUTO_APPROVE=1` | skip the diff and approval prompt for `write` / `edit` (for scripts and tests only) |
-| `HARNESS_ALLOW_NETWORK=1` | let sandboxed commands use the network (off by default) |
+| `HARNESS_ALLOW_NETWORK=1` | let sandboxed commands use the network (off by default). This setting only applies to shell commands. |
 | `HARNESS_TRACE_FILE=path.jsonl` | write one JSON line per model call, tool call and compaction (keys and tokens are redacted) |
 | `HARNESS_READ_PATHS=/a:/b` | extra read-only paths inside the macOS sandbox |
 
@@ -136,6 +137,8 @@ Harness is built so that a confused or manipulated model cannot easily hurt you.
 - If the sandbox cannot start, **commands are refused**; harness never falls back to running unprotected.
 
 **File tools** (`read`, `write`, `edit`, `glob`) run in Python, so they have their own guards: paths must stay inside the workspace (symlinks are resolved first), `.env*` files cannot be read or written, and `.git` cannot be modified (it can be read).
+
+**Web tools** run outside the shell sandbox. Search queries go to search providers through DDGS. Fetch requests go to the requested site and up to five redirects. Each destination must resolve to public addresses and use HTTP or HTTPS without embedded credentials. Keep sensitive information out of queries and URLs. Treat page contents as untrusted.
 
 **Approval.** `write` and `edit` always show a diff first. Shell commands containing things like `rm `, `chmod 777` or writes to `/etc` ask for confirmation, and `sudo`, `shutdown` or `rm -rf /` are refused outright. Background tasks cannot prompt, so they cannot write files.
 
@@ -169,9 +172,11 @@ flowchart TD
     P --> T[Dispatch tool]
     T --> B[bash in the sandbox]
     T --> F[read / write / edit / glob<br/>workspace only]
+    T --> W[web_search / web_fetch]
     T --> K[task graph, sub-agent, skills]
     B --> R[Result into history]
     F --> R
+    W --> R
     K --> R
     R --> L
 ```
@@ -182,7 +187,7 @@ flowchart TD
 | Agent loop and slash commands | `main.py` |
 | Model calls, streaming, token accounting | `llm.py`, `streaming.py`, `tracing.py` |
 | Terminal output, spinner, diffs, prompts | `ui.py`, `errors.py`, `reasoning.py` |
-| Tools (`bash`, `read`, `write`, `edit`, `glob`) | `tools/` |
+| Tools (`bash`, `read`, `write`, `edit`, `glob`, `web_search`, `web_fetch`) | `tools/` |
 | Tool dispatch, background jobs | `concurrency/` |
 | Sandbox | `sandbox.py` |
 | Permissions | `permissions/gates.py`, `utils.py` |
@@ -192,6 +197,11 @@ flowchart TD
 | Sub-agent | `tools/subagent.py` |
 | Skills | `skills/`, `tools/load_skill.py` |
 | Memory | `memory/` |
+
+**Web search and fetch.** Both agents can call either tool independently. The main agent can also run them in the background.
+
+- `web_search(query, max_results=5)` accepts 1–10 results. It returns a JSON array with `rank`, `title`, `url` and `snippet` for each hit. Ranks follow DDGS order, starting at 1 for the top result. Snippets over 256 tokens keep 75% of the available tokens from the start and 25% from the end. If the array exceeds the tool output budget, the lowest-ranked results are dropped to keep the JSON intact.
+- `web_fetch(url)` downloads a page with HTTPX and extracts readable text from HTML using Trafilatura. It also accepts plain text. It does not run JavaScript. Downloads over 20 MB are rejected. Long extractions are saved in full for `read` as described below.
 
 **Context management.** Each agent compacts history when the latest API call reaches 230,400 tokens (90% of the 256,000-token window). It subtracts reported reasoning tokens from the total. If reasoning is present without a separate count, it uses the prompt count alone. If usage is missing, it skips the check. When the provider rejects a request for exceeding its context window, the agent compacts earlier history and retries once.
 

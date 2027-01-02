@@ -104,7 +104,8 @@ def tool_line(name: str, arguments: str) -> None:
         args = json.loads(arguments)
     except Exception:
         args = {}
-    summary = args.get("command") or args.get("path") or args.get("pattern") or ""
+    summary = (args.get("command") or args.get("path") or args.get("pattern")
+               or args.get("query") or args.get("url") or "")
     console.print(f"[cyan]▸ {clean(name)}[/cyan] [dim]{clean(str(summary)[:100])}[/dim]")
 
 def show_diff(path: str, old: str, new: str) -> None:

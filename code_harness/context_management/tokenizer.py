@@ -11,7 +11,7 @@ def count_tokens(text: str) -> int:
     return len(_encoding().encode_ordinary(text))
 
 
-def truncate_text(text: str, max_tokens: int, marker: str, suffix="") -> str:
+def truncate_text(text: str, max_tokens: int, marker: str, suffix="", *, tail_fraction=0.5) -> str:
     """Keep both ends of the text and include the marker and suffix in the budget."""
     encoding = _encoding()
     tokens = encoding.encode_ordinary(text)
@@ -27,8 +27,9 @@ def truncate_text(text: str, max_tokens: int, marker: str, suffix="") -> str:
     # A token boundary can split a Unicode character. Recheck the joined preview
     # because the tokens next to the marker can change.
     while available >= 0:
-        head = encoding.decode(tokens[:(available + 1) // 2], errors="ignore")
-        tail = encoding.decode(tokens[len(tokens) - available // 2:], errors="ignore")
+        tail_size = int(available * tail_fraction)
+        head = encoding.decode(tokens[:available - tail_size], errors="ignore")
+        tail = encoding.decode(tokens[len(tokens) - tail_size:], errors="ignore")
         preview = head + marker + tail + suffix
         excess = count_tokens(preview) - max_tokens
         if excess <= 0:
