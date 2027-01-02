@@ -18,10 +18,14 @@ def test_clear_cancelled(harness, monkeypatch):
 def test_clear_confirmed(harness, monkeypatch):
     main, ws = harness
     from code_harness import ui
+    from code_harness.memory.memory_registry import build_registry, list_registry
     mem = _seed(ws)
+    build_registry()
+    assert list_registry()
     monkeypatch.setattr(ui, "confirm", lambda *a, **k: True)
     main._handle_slash("/memory clear", [])
     assert not (mem / "a.md").exists()
+    assert not list_registry()
 
 
 def test_new_clears_history(harness):

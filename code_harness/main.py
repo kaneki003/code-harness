@@ -8,6 +8,7 @@ from code_harness.skills.skills_registry import build_skill_catalog
 from code_harness.context_management.pre_processing import pre_processing
 from code_harness.context_management.summary_history import CONTEXT_LIMIT, compact_context
 from code_harness.memory.memory_manager import build_memory_catalog, extract_new_memories, consolidate_memories
+from code_harness.memory.memory_registry import MEMORY_REGISTRY
 from code_harness.concurrency.dispatch import dispatch_tool_call
 from code_harness.llm import chat_completion, is_context_error, stream_completion
 from code_harness.streaming import stream_enabled
@@ -180,13 +181,15 @@ def agent_loop(messages: list):
 HELP = """Commands:
   /help            show this help
   /model [NAME]    show the model, or switch to NAME (saved)
-  /config          show model, provider URL, masked key, workspace
+  /config          show model, provider URL, masked key, workspace, memory state
   /key             change the API key (hidden prompt)
   /stream on|off   show the answer as it is written (default on)
   /usage [on|off]  toggle prompt and session token totals (default on)
   /context [on|off] toggle context window usage (default on)
-  /thinking        on|off show the model's reasoning when the provider sends it
-  /memory          list saved memories   (/memory clear  deletes them)
+  /thinking on|off show the model's reasoning when the provider sends it
+  /memory on|off   use and save memories for this session (extra model calls)
+  /memory          list saved memories
+  /memory clear    delete saved memories after confirmation
   /clear, /new     forget this conversation
   /exit            quit (also Ctrl+D)
 Ctrl+C stops a running task. At the prompt, press Ctrl+C twice (or Ctrl+D) to quit."""
@@ -226,9 +229,17 @@ def _handle_slash(command, history):
         history.clear()
         ui.info("Conversation cleared.")
     elif name == "/memory":
+        action = parts[1] if len(parts) > 1 else None
+        if len(parts) > 2 or action not in (None, "on", "off", "clear"):
+            ui.error("Usage: /memory [on|off|clear]")
+            return
+        if action in ("on", "off"):
+            os.environ["HARNESS_MEMORY"] = "1" if action == "on" else "0"
+            ui.info(f"Memory {action}.")
+            return
         mem = Path(os.environ["HARNESS_MEMORY_DIR"])
         files = sorted(p for p in mem.rglob("*") if p.is_file()) if mem.exists() else []
-        if len(parts) > 1 and parts[1] == "clear":
+        if action == "clear":
             if not files:
                 ui.info("No memories to delete.")
                 return
@@ -236,6 +247,7 @@ def _handle_slash(command, history):
                 ui.info("Cancelled.")
                 return
             shutil.rmtree(mem, ignore_errors=True)
+            MEMORY_REGISTRY.clear()
         else:
             ui.console.print(ui.clean("\n".join(str(f.relative_to(mem)) for f in files) or "(no memories)"))
     elif name == "/stream":

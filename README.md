@@ -73,6 +73,7 @@ Then type a request in plain English. `/help` lists commands. `Ctrl+D` quits.
 | `/usage [on\|off]` | toggle prompt and session token totals (default on) |
 | `/context [on\|off]` | toggle context window usage and percentage (default on) |
 | `/thinking on\|off` | show the model's reasoning when the provider sends it |
+| `/memory on\|off` | turn memory use and saving on or off for this session. Turning it off keeps saved memories. |
 | `/memory` | list saved memories; `/memory clear` deletes them (asks first) |
 | `/exit` | quit |
 
