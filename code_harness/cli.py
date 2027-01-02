@@ -108,10 +108,14 @@ def main(argv=None) -> None:
     except KeyboardInterrupt:
         sys.exit(130)
     finally:
-        from code_harness import sandbox
+        from code_harness import sandbox, ui
         from code_harness.concurrency.background_task import cancel_background_tasks
+        from code_harness.concurrency.memory_worker import has_pending_memory_jobs, shutdown_memory_workers
         cancel_background_tasks()
         sandbox.kill_all()
+        if has_pending_memory_jobs():
+            ui.info("Finishing pending memory updates before exit.")
+        shutdown_memory_workers()
 
 if __name__ == "__main__":
     main()

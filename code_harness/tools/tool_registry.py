@@ -4,11 +4,22 @@ from .glob import run_glob
 from .read import run_read
 from .web_search import run_web_search
 from .web_fetch import run_web_fetch
+from .memory import create_memory, list_memories
 from .write import run_write
 from .todo import get_task, list_tasks, create_task, claim_task, complete_task
 from .subagent import spawn_subagent
 from .load_skill import load_skill
 from code_harness.concurrency.background_task import check_background_tasks, wait_background_tasks
+from code_harness.memory.memory_manager import MEMORY_TYPES
+from code_harness.memory.memory_registry import memory_enabled
+
+MEMORY_TOOLS = {"create_memory", "list_memories"}
+
+
+def available_tools():
+    if memory_enabled():
+        return TOOLS
+    return [tool for tool in TOOLS if tool["function"]["name"] not in MEMORY_TOOLS]
 
 TOOL_HANDLERS = {
     "bash": run_bash,
@@ -18,6 +29,8 @@ TOOL_HANDLERS = {
     "glob": run_glob,
     "web_search": run_web_search,
     "web_fetch": run_web_fetch,
+    "create_memory": create_memory,
+    "list_memories": list_memories,
     "create_task": create_task,
     "get_task": get_task,
     "list_tasks": list_tasks,
@@ -185,6 +198,43 @@ TOOLS = [
                     },
                 },
                 "required": ["url"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_memory",
+            "description": (
+                "Save a durable fact for future sessions in this workspace when the user "
+                "explicitly asks you to remember it. Never store secrets."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Short name for the memory."},
+                    "description": {"type": "string", "description": "Summary for future recall."},
+                    "type": {"type": "string", "enum": list(MEMORY_TYPES)},
+                    "content": {"type": "string", "description": "The fact to remember."},
+                },
+                "required": ["name", "description", "type", "content"],
+                "additionalProperties": False
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_memories",
+            "description": (
+                "List all active memories for this workspace with their full contents as JSON. "
+                "Use read on the saved output for large lists."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
                 "additionalProperties": False
             }
         }

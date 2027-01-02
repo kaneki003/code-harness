@@ -1,3 +1,4 @@
+import threading
 import time
 from typing import Any
 
@@ -6,7 +7,13 @@ from code_harness.reasoning import has_reasoning
 from code_harness.tracing import log_event, record_model_usage
 
 
-SESSION_TOKENS = {"total": 0}
+SESSION_TOKENS = {"total": 0, "foreground": 0}
+_TOKEN_LOCK = threading.Lock()
+
+
+def token_totals():
+    with _TOKEN_LOCK:
+        return SESSION_TOKENS["foreground"], SESSION_TOKENS["total"]
 
 
 def _usage_field(usage, name):
@@ -55,8 +62,13 @@ def account(purpose: str, model, started_at: float, usage, error=None, **extra) 
     except Exception:
         input_tokens = output_tokens = total_tokens = None
     try:
-        SESSION_TOKENS["total"] += total_tokens or 0
-        record_model_usage(total_tokens)
+        maintenance = purpose in ("memory_extraction", "memory_consolidation")
+        with _TOKEN_LOCK:
+            SESSION_TOKENS["total"] += total_tokens or 0
+            if not maintenance:
+                SESSION_TOKENS["foreground"] += total_tokens or 0
+        if not maintenance:
+            record_model_usage(total_tokens)
     except Exception:
         pass
     try:

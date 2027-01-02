@@ -54,7 +54,7 @@ Then type a request in plain English. `/help` lists commands. `Ctrl+D` quits.
 | **Plans as a task graph** | Multi-step work is tracked as tasks with dependencies, claimed and completed one by one. |
 | **Sub-agents and background jobs** | Delegate a side question to a sub-agent with its own limited tool set, or run a slow command in the background and check on it later. |
 | **Skills** | Drop a `SKILL.md` into `~/.code-harness/skills/<name>/` and the agent can load it on demand. |
-| **Optional memory** | `--memory` lets it remember facts between sessions. Off by default because it costs extra model calls. |
+| **Optional memory** | Use `--memory` or `/memory on` to remember facts between sessions in the same workspace. Automatic saves run in the background. Off by default because it costs extra model calls. |
 
 ---
 
@@ -73,13 +73,13 @@ Then type a request in plain English. `/help` lists commands. `Ctrl+D` quits.
 | `/usage [on\|off]` | toggle prompt and session token totals (default on) |
 | `/context [on\|off]` | toggle context window usage and percentage (default on) |
 | `/thinking on\|off` | show the model's reasoning when the provider sends it |
-| `/memory on\|off` | turn memory use and saving on or off for this session. Turning it off keeps saved memories. |
+| `/memory on\|off` | turn memory use and saving on or off for this session. Turning it off discards pending updates and keeps saved memories. |
 | `/memory` | list saved memories; `/memory clear` deletes them (asks first) |
 | `/exit` | quit |
 
 **Keys.** `Ctrl+C` stops the task that is running and discards that half-finished request. At the prompt, press `Ctrl+C` twice within two seconds to quit, or press `Ctrl+D`. (Terminals never pass `Cmd` shortcuts to programs, so there is no Cmd binding.)
 
-The footer shows **context** from the last main agent call, **usage** across all calls for the current prompt, and **session** usage since launch. After compaction the context count is unavailable until the next API response. Both toggles work independently. Turning both off leaves elapsed time visible. Accounting and compaction stay active.
+The footer shows **context** from the last main agent call, **usage** for the current prompt including memory selection, and **session** usage since launch. Background memory extraction and consolidation count toward the session total as they finish. After compaction the context count is unavailable until the next API response. Both toggles work independently. Turning both off leaves elapsed time visible. Accounting and compaction stay active.
 
 ### In your shell
 
@@ -189,7 +189,7 @@ flowchart TD
 | Model calls, streaming, token accounting | `llm.py`, `streaming.py`, `tracing.py` |
 | Terminal output, spinner, diffs, prompts | `ui.py`, `errors.py`, `reasoning.py` |
 | Tools (`bash`, `read`, `write`, `edit`, `glob`, `web_search`, `web_fetch`) | `tools/` |
-| Tool dispatch, background jobs | `concurrency/` |
+| Tool dispatch, background jobs, memory worker | `concurrency/` |
 | Sandbox | `sandbox.py` |
 | Permissions | `permissions/gates.py`, `utils.py` |
 | Hooks (prompt, pre/post tool, stop, to-do nag) | `hooks/` |
@@ -197,7 +197,7 @@ flowchart TD
 | Task graph | `tools/todo.py` |
 | Sub-agent | `tools/subagent.py` |
 | Skills | `skills/`, `tools/load_skill.py` |
-| Memory | `memory/` |
+| Memory selection, storage and tools | `memory/`, `tools/memory.py` |
 
 **Web search and fetch.** Both agents can call either tool independently. The main agent can also run them in the background.
 
@@ -212,7 +212,14 @@ Compaction budgets 76,800 tokens for recent history and summarises older message
 
 **Streaming.** Text appears as the provider sends it. Tool calls that arrive in fragments are reassembled before they run. If a provider rejects `stream_options` the request is retried without it; if streaming is unsupported it falls back to a normal request. Real errors (bad key, rate limit, no network) are shown, not hidden by the fallback. Streamed answers print as plain text; `/stream off` gives rendered Markdown.
 
-**Memory** (opt-in). After an answer, extra model calls extract durable facts into small Markdown files and consolidate them; before a request, relevant ones are selected into the prompt.
+**Memory** (opt-in). With memory on, try “Remember that I prefer pytest” or “What do you remember about this project?” The main agent gets two tools.
+
+- `create_memory(name, description, type, content)` saves an explicit request immediately. The type is `user`, `feedback`, `project` or `reference`. Repeated content is saved once.
+- `list_memories()` returns the full active records for this workspace as JSON. Large lists use the usual saved tool output. The terminal command `/memory` lists filenames.
+
+Before each turn, the harness selects relevant memories for the system prompt. It skips this model call when the registry is empty. After each answer, one background worker extracts and saves durable facts, then consolidates the updated registry if it contains more than 30 records. The worker processes turns in order. You can start another prompt immediately, so a recent automatic save may still be pending.
+
+Turning memory off hides both tools. Turning it off or clearing memory prevents pending updates from writing back. These commands leave the current conversation intact. On normal exit, the harness waits for pending memory work to finish.
 
 **Tracing.** `HARNESS_TRACE_FILE` records every model call (model, duration, tokens, time to first piece), tool result and compaction as JSON lines, with keys redacted.
 

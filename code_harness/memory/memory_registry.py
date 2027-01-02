@@ -2,11 +2,24 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 import yaml
 
 MEMORY_DIR = Path(os.getenv("HARNESS_MEMORY_DIR"))
 MEMORY_REGISTRY: list[dict] = []
+MEMORY_LOCK = threading.RLock()
+
+
+def memory_enabled() -> bool:
+    return os.getenv("HARNESS_MEMORY") == "1"
+
+
+def memory_snapshot() -> list[dict]:
+    # Records are appended or replaced, never mutated by the writers.
+    with MEMORY_LOCK:
+        return MEMORY_REGISTRY.copy()
+
 
 def build_registry():
     MEMORY_REGISTRY.clear()
@@ -16,11 +29,11 @@ def build_registry():
         metadata = {}
         content = text
 
-        if text.startswith("---"):
-            front_matter = text.split("---", 2)
-            if len(front_matter) == 3:
-                metadata = yaml.safe_load(front_matter[1]) or {}
-                content = front_matter[2].lstrip("\n")
+        if text.startswith("---\n"):
+            header, delimiter, body = text[4:].partition("\n---\n")
+            if delimiter:
+                metadata = yaml.safe_load(header) or {}
+                content = body.strip("\n")
 
         MEMORY_REGISTRY.append({
             "slug": memory_file.stem,
@@ -30,36 +43,40 @@ def build_registry():
             "content": content
         })
 
-def list_registry() -> str:
+def list_registry(records=None) -> str:
+    if records is None:
+        records = memory_snapshot()
     memories = []
-    for i, memory in enumerate(MEMORY_REGISTRY):
+    for i, memory in enumerate(records):
         memories.append(f"- index: {i}, name: {memory['name']}, description: {memory['description']}, type: {memory['type']}")
     return "\n".join(memories) if memories else ""
 
-def list_registry_content(content_limit: int) -> str:
-    memories = []
+def catalog_batch(records, content_limit: int):
+    """Fit whole records in the prompt and keep any omitted ones for the caller."""
+    entries = []
+    omitted = []
     remaining = content_limit
-    for memory in MEMORY_REGISTRY:
-        prefix = (
+    for memory in records:
+        entry = (
             f"- name: {memory['name']}, description: {memory['description']}, "
-            f"type: {memory['type']}, content: "
+            f"type: {memory['type']}, content: {memory['content']}"
         )
-        content = str(memory.get("content", ""))
-        available = remaining - len(prefix)
-        if available <= 0:
-            break
-        entry = prefix + content[:available]
-        memories.append(entry)
-        remaining -= len(entry)
-        if remaining <= 0:
-            break
-    return "\n".join(memories) if memories else ""
+        if len(entry) > remaining:
+            omitted.append(memory)
+            continue
+        entries.append(entry)
+        remaining -= len(entry) + 1
+    return "\n".join(entries), omitted
 
-def selected_memories(indices: list, content_limit: int) -> str:
+def selected_memories(indices: list, content_limit: int, records=None) -> str:
+    if records is None:
+        records = memory_snapshot()
     memories = []
     remaining = content_limit
     for index in indices:
-        memory = MEMORY_REGISTRY[index]
+        if not 0 <= index < len(records):
+            continue
+        memory = records[index]
         content = memory['content'][:remaining]
         memories.append(f"name: {memory['name']}, content: {content}")
         remaining -= len(content)
@@ -83,21 +100,39 @@ def _memory_slug(memory: dict) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", str(value).lower()).strip("-")
     return slug or "memory"
 
-def add_memories(new_memories: list[dict]):
+def unique_memories(new_memories, existing=()):
+    """An explicit save and automatic extraction can return the same fact."""
+    seen = {m["content"].strip() for m in existing}
     for memory in new_memories:
-        MEMORY_DIR.mkdir(parents=True, exist_ok=True)
-        slug = _memory_slug(memory)
-        path = MEMORY_DIR / f"{slug}.md"
-        counter = 2
-        while path.exists():
-            path = MEMORY_DIR / f"{slug}-{counter}.md"
-            counter += 1
+        content = memory["content"].strip()
+        if content and content not in seen:
+            seen.add(content)
+            yield memory
 
-        path.write_text(create_markdown(memory), encoding="utf-8")
-        MEMORY_REGISTRY.append(memory)
+
+def add_memories(new_memories: list[dict]) -> list[dict]:
+    with MEMORY_LOCK:
+        added = list(unique_memories(new_memories, MEMORY_REGISTRY))
+        for memory in added:
+            MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+            slug = _memory_slug(memory)
+            path = MEMORY_DIR / f"{slug}.md"
+            counter = 2
+            while path.exists():
+                path = MEMORY_DIR / f"{slug}-{counter}.md"
+                counter += 1
+
+            path.write_text(create_markdown(memory), encoding="utf-8")
+            MEMORY_REGISTRY.append(memory)
+        return added
 
 
 def replace_memories(new_memories: list[dict]):
+    with MEMORY_LOCK:
+        _replace_memories(new_memories)
+
+
+def _replace_memories(new_memories: list[dict]):
     if not new_memories:
         raise ValueError("Refusing to replace the memory registry with an empty list")
 
@@ -156,9 +191,9 @@ def replace_memories(new_memories: list[dict]):
 
 
 def remove_memories():
-    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
-    for memory_file in MEMORY_DIR.glob("*.md"):
-        memory_file.unlink()
-    MEMORY_REGISTRY.clear()
+    with MEMORY_LOCK:
+        if MEMORY_DIR.exists():
+            shutil.rmtree(MEMORY_DIR)
+        MEMORY_REGISTRY.clear()
 
 build_registry()

@@ -9,9 +9,12 @@ def harness(tmp_path, monkeypatch):
     monkeypatch.setenv("HARNESS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HARNESS_AUTO_APPROVE", "1")
     monkeypatch.setenv("HARNESS_STREAM", "0")
+    monkeypatch.setenv("HARNESS_MEMORY", "0")
     for name in [m for m in sys.modules if m == "code_harness" or m.startswith("code_harness.")]:
         del sys.modules[name]
     from code_harness import settings
     settings.apply_env(ws, {"api_key": "sk-test-123456", "base_url": "http://x", "model": "m"})
     import code_harness.main as main
-    return main, ws
+    from code_harness.concurrency.memory_worker import shutdown_memory_workers
+    yield main, ws
+    shutdown_memory_workers()
